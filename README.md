@@ -48,16 +48,6 @@ UI is fully explorable — the badge in the header shows which mode you're in.
 | `PORT` | `8787` | HTTP port |
 | `DEMO` | `0` | `1` forces offline demo mode even with a key |
 
-## Demo script (60 seconds)
-
-1. Open the app — header shows `LIVE — Fireworks`.
-2. Paste a pitch (or a landing page URL) and pick a buyer mix: Global, US+EU tech,
-   Emerging markets, Indonesia local, or Creators+freelancers.
-3. Hit **Run the swarm** — counter climbs toward 1000, reactions stream with
-   `BUY/PASS` pills and `$WTP`.
-4. Watch the demand map appear: segment + country conversion bars, top 3 objections
-   with quotes, price curve with sweet spot, and the one-line verdict.
-5. **Download share card** → PNG. **Copy summary** → paste anywhere.
 
 For a quick sanity check: `curl -N -X POST localhost:8787/api/run -H 'content-type: application/json' -d '{"pitch":"CollabDeck, shared whiteboard for remote design teams, $12/mo","preset":"indonesia","buyers":50}'`
 
