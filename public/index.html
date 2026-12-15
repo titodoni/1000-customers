@@ -3,110 +3,243 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>1000 Customers Before You Ship</title>
-  <meta name="description" content="Paste a pitch. 1000 simulated buyers react in parallel. Demand map out before you ship." />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0c10'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='%23ff6b2c' font-family='monospace' font-weight='bold'%3E1k%3C/text%3E%3C/svg%3E" />
+  <title>1000 Customers Before You Ship: demand read before you build</title>
+  <meta name="description" content="Paste a pitch or landing page. 1,000 simulated buyers react in parallel and you get a demand read: how many would buy, what they would pay, and what blocks the rest." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23000'/%3E%3Ctext x='32' y='45' font-size='30' text-anchor='middle' fill='%23ff6b2c' font-family='Inter,system-ui,sans-serif' font-weight='600'%3E1k%3C/text%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <header>
-    <div class="brand">
-      <span class="logo">1k</span>
-      <div>
-        <h1>1000 Customers <span class="accent">Before You Ship</span></h1>
-        <p class="tag">Paste a pitch or landing page. 1000 simulated buyers react in parallel. Demand map in under a minute.</p>
+  <header class="topbar">
+    <div class="wrap topbar-in">
+      <a class="brand" href="/" aria-label="Start over">
+        <span class="mark" aria-hidden="true">1k</span>
+        <span class="brand-name">1000 Customers<span class="brand-thin">Before You Ship</span></span>
+      </a>
+      <div class="topbar-right">
+        <span class="mode" id="modeBadge" title="Which inference backend this deployment is using">checking…</span>
+        <a class="ghost link" href="https://github.com/titodoni/1000-customers" target="_blank" rel="noreferrer">Source</a>
       </div>
-    </div>
-    <div class="badges">
-      <span class="badge live-badge" id="modeBadge" title="">…</span>
-      <span class="badge">Nexus Auto · Fireworks</span>
     </div>
   </header>
 
-  <main>
-    <!-- INPUT -->
-    <section id="inputCard" class="card">
-      <div class="tabs">
-        <button class="tab active" data-tab="pitch">Pitch text</button>
-        <button class="tab" data-tab="url">Landing page URL</button>
+  <main class="wrap">
+    <!-- ── SETUP ─────────────────────────────────────────────────────── -->
+    <div class="titlerow">
+      <div class="titletext">
+        <h1 id="pageTitle">Demand read</h1>
+        <p class="lede" id="setupHead">
+          Paste a pitch or a landing page. <strong>1,000 simulated buyers</strong> from 10 segments in 21
+          countries react to it in parallel, and you get how many would sign up today, what they would pay,
+          and what stops the rest, before you build the thing.
+        </p>
+        <p class="lede" id="runHead" hidden></p>
+        <div id="reportHead" hidden>
+          <p class="verdict" id="verdict">—</p>
+          <p class="run-meta" id="runMeta"></p>
+          <p class="run-pitch" id="runPitch"></p>
+        </div>
       </div>
-      <div id="tabPitch">
-        <textarea id="pitch" rows="6" placeholder="e.g. CollabDeck — a shared whiteboard for remote design teams. Real-time cursors, async video comments, $12/mo per seat. Free for 3 boards."></textarea>
+      <div class="title-actions">
+        <div class="act-group" id="setupActions">
+          <button type="button" class="ghost" id="sampleBtn">Use a sample pitch</button>
+        </div>
+        <div class="act-group" id="runActions" hidden>
+          <button type="button" class="ghost" id="stopBtn">Stop the run</button>
+        </div>
+        <div class="act-group" id="reportActions" hidden>
+          <button type="button" class="ghost" id="copyBtn">Copy summary</button>
+          <button type="button" class="ghost" id="csvBtn">Export CSV</button>
+          <button type="button" class="ghost" id="cardBtn">Share card</button>
+          <button type="button" class="primary" id="againBtn">New run</button>
+        </div>
       </div>
-      <div id="tabUrl" hidden>
-        <input id="url" type="url" placeholder="https://yourlandingpage.com" />
-        <p class="hint">We fetch the page and use its text as the pitch.</p>
-      </div>
-      <div class="row">
-        <label for="preset">Buyer mix</label>
-        <select id="preset"></select>
-      </div>
-      <div class="row actions">
-        <span class="hint" id="buyersHint">1000 simulated buyers</span>
-        <button id="startBtn" class="primary">Run the swarm →</button>
+    </div>
+
+    <section id="setupView" class="view" aria-label="Set up a run">
+
+      <div class="setup-grid">
+        <form class="panel setup-form" id="setupForm" novalidate>
+          <div class="tabs" role="tablist" aria-label="How to give the pitch">
+            <button type="button" class="tab is-on" role="tab" aria-selected="true" data-tab="pitch">Pitch text</button>
+            <button type="button" class="tab" role="tab" aria-selected="false" data-tab="url">Landing page URL</button>
+          </div>
+
+          <div id="tabPitch">
+            <label class="field-label" for="pitch">What are you selling?</label>
+            <textarea id="pitch" rows="6" placeholder="CollabDeck: a shared whiteboard for remote design teams. Real-time cursors, async video comments, $12/mo per seat. Free for 3 boards."></textarea>
+            <p class="cap">Name, who it is for, what it does, and the price if you have one. 2–4 sentences is plenty; longer pitches do not score better.</p>
+          </div>
+
+          <div id="tabUrl" hidden>
+            <label class="field-label" for="url">Landing page URL</label>
+            <input id="url" type="url" placeholder="https://yourlandingpage.com" />
+            <p class="cap">We fetch the page, strip the navigation, and read the copy as the pitch.</p>
+          </div>
+
+          <div class="fieldrow">
+            <div class="field">
+              <label class="field-label" for="preset">Who judges it</label>
+              <select id="preset"></select>
+              <p class="cap" id="presetCap">The panel's segment and country mix.</p>
+            </div>
+            <div class="field">
+              <span class="field-label">Panel size</span>
+              <p class="readout"><b id="panelSize">1,000</b> buyers<span class="readout-sub" id="panelSub">one model call each</span></p>
+            </div>
+          </div>
+
+          <div class="formfoot">
+            <span class="cap" id="setupHint">Runs in about a minute. No account, nothing stored.</span>
+            <button type="submit" class="primary" id="startBtn">Run the swarm</button>
+          </div>
+        </form>
+
+        <aside class="panel info" aria-labelledby="infoTitle">
+          <h2 id="infoTitle">What the five numbers mean</h2>
+          <dl class="deflist">
+            <div>
+              <dt>Would buy <span class="dt-unit">share of the panel</span></dt>
+              <dd>Buyers who said they would sign up or try it <em>today</em>, not “interesting”.</dd>
+            </div>
+            <div>
+              <dt>Median willingness to pay <span class="dt-unit">$/month</span></dt>
+              <dd>The middle figure among buyers who named a price above zero. Half would pay more, half less.</dd>
+            </div>
+            <div>
+              <dt>Price sweet spot <span class="dt-unit">$/month</span></dt>
+              <dd>The median rounded to a price you could actually put on a page.</dd>
+            </div>
+            <div>
+              <dt>Top objection <span class="dt-unit">most common blocker</span></dt>
+              <dd>The reason buyers gave for saying no, grouped into six kinds so the counts mean something.</dd>
+            </div>
+            <div>
+              <dt>Best segment <span class="dt-unit">highest would-buy rate</span></dt>
+              <dd>The group that converts hardest, with its size. A 40% rate from 5 people is not a market.</dd>
+            </div>
+          </dl>
+          <p class="note">
+            This is a simulated panel, not real customers. Each buyer is one deterministic persona (segment,
+            country, age, role, budget, skepticism) answered by one fast open-weight model call. The same seed
+            rebuilds the same 1,000 people, so a result can be re-run and argued about.
+          </p>
+        </aside>
       </div>
     </section>
 
-    <!-- RUN -->
-    <section id="runCard" class="card" hidden>
-      <div class="runhead">
-        <div class="counter-wrap">
-          <div class="counter" id="counter">0</div>
-          <div class="counter-sub">/ <span id="totalOut">1000</span> buyers in</div>
+    <!-- ── RUN ───────────────────────────────────────────────────────── -->
+    <section id="runView" class="view" hidden aria-label="Run in progress">
+      <div class="kpis live">
+        <div class="kpi lead">
+          <span class="k-label">Buyers answered</span>
+          <span class="k-value" id="liveCount">0</span>
+          <span class="k-sub">of <span id="liveTotal">1,000</span> interviewed</span>
         </div>
-        <div class="livechips">
-          <div class="chip big"><span id="chipConv">–</span><label>buy intent</label></div>
-          <div class="chip big"><span id="chipWtp">–</span><label>median WTP</label></div>
-          <div class="chip big"><span id="chipRate">–</span><label>buyers/s</label></div>
+        <div class="kpi">
+          <span class="k-label">Would buy so far</span>
+          <span class="k-value" id="liveConv">–</span>
+          <span class="k-sub">of buyers answered</span>
+        </div>
+        <div class="kpi">
+          <span class="k-label">Median would pay</span>
+          <span class="k-value" id="liveWtp">–</span>
+          <span class="k-sub">per month, above zero</span>
+        </div>
+        <div class="kpi">
+          <span class="k-label">Throughput</span>
+          <span class="k-value" id="liveRate">–</span>
+          <span class="k-sub">buyers per second</span>
         </div>
       </div>
-      <div class="progress"><div id="bar"></div></div>
-      <div id="feed" class="feed" aria-live="polite"></div>
-      <p class="hint center" id="runStatus"></p>
+
+      <div class="progress" role="progressbar" aria-label="Buyers interviewed" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" id="progressBar">
+        <i id="bar"></i>
+      </div>
+
+      <div class="run-grid">
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Reactions as they land</h2>
+            <span class="panel-meta">newest first</span>
+          </div>
+          <div id="feed" class="feed" aria-live="polite"></div>
+        </section>
+        <section class="panel">
+          <div class="panel-head">
+            <h2>Where demand is forming</h2>
+            <span class="panel-meta">would-buy rate</span>
+          </div>
+          <p class="cap" id="liveSegNote">Rates settle as each segment fills up.</p>
+          <div id="liveSegs" class="rank rank-live"></div>
+        </section>
+      </div>
     </section>
 
-    <!-- RESULTS -->
-    <section id="resultCard" hidden>
-      <div class="verdict-wrap">
-        <label>Verdict</label>
-        <p id="verdict" class="verdict"></p>
-        <div class="verdict-meta" id="verdictMeta"></div>
+    <!-- ── REPORT ────────────────────────────────────────────────────── -->
+    <section id="reportView" class="view" hidden aria-label="Demand read result">
+      <div class="kpis" id="kpis"></div>
+
+      <div class="grid2">
+        <section class="panel span7" aria-labelledby="breakTitle">
+          <div class="panel-head">
+            <h2 id="breakTitle">Where demand is</h2>
+            <div class="tabs small" id="breakTabs" role="tablist" aria-label="Breakdown">
+              <button type="button" class="tab is-on" role="tab" aria-selected="true" data-break="segment">Segments</button>
+              <button type="button" class="tab" role="tab" aria-selected="false" data-break="country">Countries</button>
+              <button type="button" class="tab" role="tab" aria-selected="false" data-break="budget">Stated budget</button>
+              <button type="button" class="tab" role="tab" aria-selected="false" data-break="age">Age</button>
+            </div>
+          </div>
+          <p class="cap" id="breakCap">Would-buy rate per group, with how many buyers were in it and what they would pay.</p>
+          <div class="rank" id="breakRows"></div>
+          <button type="button" class="more" id="breakMore" hidden></button>
+          <p class="cap foot-note" id="breakNote">Read the buyer count, not only the rate: a 12-person group can top this list by luck.</p>
+        </section>
+
+        <section class="panel span5" aria-labelledby="objTitle">
+          <div class="panel-head">
+            <h2 id="objTitle">What blocks them</h2>
+            <span class="panel-meta" id="objMeta"></span>
+          </div>
+          <p class="cap">Every no, grouped by the reason given. Quotes are the buyers' own words.</p>
+          <div class="objs" id="objections"></div>
+        </section>
       </div>
 
-      <div class="grid">
-        <div class="panel">
-          <h2>Demand by segment</h2>
-          <div id="segRows" class="brows"></div>
-        </div>
-        <div class="panel">
-          <h2>Demand by country</h2>
-          <div id="countryRows" class="brows"></div>
-        </div>
-        <div class="panel">
-          <h2>Top objections</h2>
-          <div id="objections" class="objs"></div>
-        </div>
-        <div class="panel">
-          <h2>Price curve <span class="sub">willingness to pay, $/mo</span></h2>
-          <div id="priceBars" class="price"></div>
-          <div id="sweetSpot" class="sweet"></div>
-        </div>
-      </div>
+      <div class="grid2">
+        <section class="panel span7" aria-labelledby="priceTitle">
+          <div class="panel-head">
+            <h2 id="priceTitle">What they would pay</h2>
+            <span class="panel-meta">per month</span>
+          </div>
+          <p class="cap" id="priceCap">How many buyers land in each price band. The marker is the sweet spot you could charge.</p>
+          <div class="chart" id="priceChart"></div>
+          <div class="pctrow" id="pricePcts"></div>
+        </section>
 
-      <div class="share">
-        <button id="cardBtn" class="primary">Download share card</button>
-        <button id="copyBtn">Copy summary</button>
-        <button id="againBtn">New run</button>
-        <span class="hint" id="seedOut"></span>
+        <section class="panel span5" aria-labelledby="quoteTitle">
+          <div class="panel-head">
+            <h2 id="quoteTitle">In their words</h2>
+            <div class="tabs small" id="quoteTabs" role="tablist" aria-label="Reaction sample">
+              <button type="button" class="tab is-on" role="tab" aria-selected="true" data-quotes="buy">Would buy</button>
+              <button type="button" class="tab" role="tab" aria-selected="false" data-quotes="pass">Passed</button>
+            </div>
+          </div>
+          <div class="quotes" id="quotes"></div>
+        </section>
       </div>
     </section>
   </main>
 
-  <footer>
-    <span>1000 parallel buyer agents on open-weight inference · Nexus Auto · Fireworks Ultra-fast Buildathon</span>
-    <span>No accounts · no tracking · runs in your session</span>
+  <footer class="wrap foot">
+    <span>A simulated panel, not real customers · open-weight inference on Nexus Auto · MIT licensed</span>
+    <span id="footRun"></span>
   </footer>
 
+  <script src="/charts.js"></script>
   <script src="/card.js"></script>
   <script type="module" src="/app.js"></script>
 </body>

@@ -1,5 +1,6 @@
 'use strict';
 // Shareable 1200x630 result card, rendered client-side on canvas.
+// Same look as the screen: flat black ground, elevation by lightness, one orange data hue.
 
 function renderCard(stats, shareText, mode) {
   const W = 1200, H = 630;
@@ -7,90 +8,91 @@ function renderCard(stats, shareText, mode) {
   c.width = W; c.height = H;
   const g = c.getContext('2d');
 
-  // background
-  const bg = g.createLinearGradient(0, 0, W, H);
-  bg.addColorStop(0, '#0b0c10');
-  bg.addColorStop(1, '#17141a');
-  g.fillStyle = bg;
-  g.fillRect(0, 0, W, H);
-  const glow = g.createRadialGradient(W * 0.85, -80, 0, W * 0.85, -80, 500);
-  glow.addColorStop(0, 'rgba(255,107,44,0.25)');
-  glow.addColorStop(1, 'rgba(255,107,44,0)');
-  g.fillStyle = glow;
-  g.fillRect(0, 0, W, H);
+  const INK = '#ffffff', MUTED = '#b4b4b4', FAINT = '#949494';
+  const SURFACE = '#111111', RULE = '#202020', ACCENT = '#ff6b2c';
+  const sans = 'Inter, system-ui, "Segoe UI", Roboto, sans-serif';
 
-  const mono = "'SF Mono','Cascadia Code',Menlo,Consolas,monospace";
-  const sans = "system-ui,'Segoe UI',Roboto,sans-serif";
+  g.fillStyle = '#000000';
+  g.fillRect(0, 0, W, H);
 
   // header
-  g.fillStyle = '#ff6b2c';
-  g.font = `700 30px ${mono}`;
-  g.fillText('1k', 48, 78);
-  g.strokeStyle = '#ff6b2c';
-  g.lineWidth = 2;
-  g.strokeRect(40, 46, 66, 44);
-  g.fillStyle = '#e8eaf0';
-  g.font = `800 34px ${sans}`;
-  g.fillText('1000 Customers Before You Ship', 126, 80);
-  g.fillStyle = '#8b90a0';
-  g.font = `400 21px ${sans}`;
-  g.fillText(mode === 'demo' ? 'Simulated demand read · offline demo' : 'Simulated demand read · Nexus Auto on Fireworks', 126, 112);
+  g.fillStyle = ACCENT;
+  roundRect(g, 48, 44, 34, 34, 9);
+  g.fill();
+  g.fillStyle = '#000000';
+  g.font = `600 17px ${sans}`;
+  g.fillText('1k', 57, 67);
+  g.fillStyle = INK;
+  g.font = `600 24px ${sans}`;
+  g.fillText('1000 Customers Before You Ship', 94, 69);
+  g.fillStyle = FAINT;
+  g.font = `400 15px ${sans}`;
+  g.fillText(
+    mode === 'demo' ? 'Simulated demand read · offline demo panel' : 'Simulated demand read · Nexus Auto on Fireworks',
+    94, 92,
+  );
 
-  // verdict block
+  // verdict
   const verdict = (shareText.split('\n').find((l) => l.startsWith('Verdict:')) || '').replace('Verdict: ', '');
-  g.fillStyle = '#ffb02c';
-  g.font = `700 19px ${mono}`;
-  g.fillText('VERDICT', 48, 180);
-  g.fillStyle = '#ffffff';
-  g.font = `800 44px ${sans}`;
-  wrap(g, verdict || '—', 48, 232, W - 96, 54, 2);
+  g.fillStyle = INK;
+  g.font = `600 34px ${sans}`;
+  wrap(g, verdict || '—', 48, 168, W - 96, 44, 3);
 
-  // stat tiles
+  // stat strip: one container split by rules
   const topObj = stats.objections[0];
   const best = stats.bySegment.find((s) => s.n >= 5) || stats.bySegment[0];
-  const tiles = [
-    { label: 'WOULD BUY', value: `${stats.conversionPct}%`, sub: `${stats.total} buyers` },
-    { label: 'PRICE SWEET SPOT', value: `$${stats.price.sweetSpot}/mo`, sub: `${stats.price.payingShare}% would pay` },
-    { label: 'TOP OBJECTION', value: cap(topObj ? topObj.tag : 'none'), sub: topObj ? `${topObj.count} buyers` : '' },
-    { label: 'BEST SEGMENT', value: best ? best.label : '—', sub: best ? `${best.pct}% buy` : '' },
+  const cells = [
+    { label: 'Would buy', value: `${stats.conversionPct}%`, sub: `${stats.buys} of ${stats.total} buyers` },
+    { label: 'Median would pay', value: `$${stats.price.median}/mo`, sub: `${stats.payingPct}% named a price` },
+    { label: 'Price sweet spot', value: `$${stats.price.sweetSpot}/mo`, sub: 'median, rounded' },
+    { label: 'Top objection', value: topObj ? topObj.label : 'None', sub: topObj ? `${topObj.count} buyers` : '' },
+    { label: 'Best segment', value: best ? best.label : '—', sub: best ? `${best.pct}% would buy` : '' },
   ];
-  const tw = (W - 96 - 3 * 24) / 4;
-  tiles.forEach((t, i) => {
-    const x = 48 + i * (tw + 24);
-    const y = 330;
-    g.fillStyle = '#14161d';
-    roundRect(g, x, y, tw, 150, 16);
-    g.fill();
-    g.strokeStyle = '#262a35';
-    g.lineWidth = 1.5;
-    roundRect(g, x, y, tw, 150, 16);
-    g.stroke();
-    g.fillStyle = '#8b90a0';
-    g.font = `700 15px ${mono}`;
-    g.fillText(t.label, x + 20, y + 34);
-    g.fillStyle = '#ff6b2c';
-    g.font = `800 34px ${sans}`;
-    const vw = g.measureText(t.value).width;
-    g.fillText(t.value, x + 20 + Math.max(0, (tw - 40 - vw) / 2), y + 92);
-    g.fillStyle = '#8b90a0';
-    g.font = `400 17px ${sans}`;
-    const sw = g.measureText(t.sub).width;
-    g.fillText(t.sub, x + 20 + Math.max(0, (tw - 40 - sw) / 2), y + 126);
+  const x0 = 48, y0 = 330, stripH = 138, cw = (W - 96) / cells.length;
+  g.fillStyle = SURFACE;
+  roundRect(g, x0, y0, W - 96, stripH, 18);
+  g.fill();
+  cells.forEach((cell, i) => {
+    const x = x0 + i * cw;
+    if (i) {
+      g.fillStyle = RULE;
+      g.fillRect(x, y0 + 22, 1, stripH - 44);
+    }
+    g.fillStyle = FAINT;
+    g.font = `400 14px ${sans}`;
+    g.fillText(cell.label, x + 20, y0 + 36);
+    g.fillStyle = INK;
+    g.font = `500 ${cell.value.length > 12 ? 20 : 28}px ${sans}`;
+    g.fillText(fit(g, cell.value, cw - 40), x + 20, y0 + 76);
+    g.fillStyle = MUTED;
+    g.font = `400 14px ${sans}`;
+    g.fillText(fit(g, cell.sub, cw - 40), x + 20, y0 + 102);
   });
 
   // footer
-  g.fillStyle = '#8b90a0';
-  g.font = `400 18px ${sans}`;
-  g.fillText('1000 parallel buyer agents · open-weight inference · demand map in under a minute', 48, H - 40);
+  g.fillStyle = RULE;
+  g.fillRect(48, H - 74, W - 96, 1);
+  g.fillStyle = FAINT;
+  g.font = `400 15px ${sans}`;
+  g.fillText('A simulated panel, not real customers · 1000 parallel buyer agents on open-weight inference', 48, H - 40);
+  g.textAlign = 'right';
+  g.fillText('1000-customers.tito81.workers.dev', W - 48, H - 40);
+  g.textAlign = 'left';
 
-  // download
   c.toBlob((blob) => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = `1000-customers-verdict-${Date.now()}.png`;
+    a.download = `demand-read-${Date.now()}.png`;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 4000);
   }, 'image/png');
+}
+
+function fit(g, text, max) {
+  let s = String(text ?? '');
+  if (g.measureText(s).width <= max) return s;
+  while (s.length > 1 && g.measureText(s + '…').width > max) s = s.slice(0, -1);
+  return s.trimEnd() + '…';
 }
 
 function wrap(g, text, x, y, maxW, lineH, maxLines) {
@@ -102,17 +104,15 @@ function wrap(g, text, x, y, maxW, lineH, maxLines) {
       g.fillText(line, x, y + lines * lineH);
       lines++;
       line = w;
-      if (lines === maxLines - 1 && words.indexOf(w) < words.length - 1) {
-        // last allowed line: truncate
-        while (g.measureText(line + '…').width > maxW && line.length > 1) line = line.slice(0, -1);
-        g.fillText(line + '…', x, y + lines * lineH);
+      if (lines === maxLines - 1) {
+        g.fillText(fit(g, `${line} …`, maxW), x, y + lines * lineH);
         return;
       }
     } else {
       line = test;
     }
   }
-  if (line) g.fillText(line, x, y + lines * lineH);
+  if (line) g.fillText(fit(g, line, maxW), x, y + lines * lineH);
 }
 
 function roundRect(g, x, y, w, h, r) {
@@ -124,5 +124,3 @@ function roundRect(g, x, y, w, h, r) {
   g.arcTo(x, y, x + w, y, r);
   g.closePath();
 }
-
-function cap(s) { return String(s).charAt(0).toUpperCase() + String(s).slice(1); }

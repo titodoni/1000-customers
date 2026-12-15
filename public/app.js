@@ -1,148 +1,240 @@
 'use strict';
-// App logic: form, chunked swarm fan-out, live feed, demand map render.
+// App logic: setup → chunked swarm fan-out → live run → demand report.
+// One screen per state, so nothing important lives below the fold.
 
-import { aggregate, fallbackVerdict } from '/lib/aggregate.js';
+import { aggregate, fallbackVerdict, shareText } from '/lib/aggregate.js';
 
 const $ = (id) => document.getElementById(id);
-const FALLBACK_PRESETS = {
-  global: 'Global mix',
-  'us-eu': 'US + Europe tech',
-  emerging: 'Emerging markets',
-  indonesia: 'Indonesia local',
-  creators: 'Creators + freelancers',
-};
+const FALLBACK_PRESETS = [
+  { id: 'global', label: 'Global mix', blurb: '10 segments · 21 countries' },
+  { id: 'us-eu', label: 'US + Europe tech', blurb: '7 segments · 9 countries' },
+  { id: 'emerging', label: 'Emerging markets', blurb: '7 segments · 9 countries' },
+  { id: 'indonesia', label: 'Indonesia local', blurb: '7 segments · 4 countries, 88% Indonesia' },
+  { id: 'creators', label: 'Creators + freelancers', blurb: '7 segments · 12 countries' },
+];
+const SAMPLE_PITCH =
+  'CollabDeck: a shared whiteboard for remote design teams. Real-time cursors, async video comments, and a version history your PM can actually read. $12/mo per seat, free for 3 boards.';
 
 const state = {
   running: false,
-  results: null,
-  seed: null,
+  stopped: false,
+  abort: null,
   mode: 'demo',
-  shareText: '',
+  model: '',
+  seed: null,
+  results: null,
+  raw: [],
   verdict: '',
+  shareText: '',
   chunkSize: 40,
   chunkParallel: 4,
   total: 1000,
+  durationMs: 0,
+  pitch: '',
+  breakdown: 'segment',
+  quoteTab: 'buy',
+  showAll: false,
 };
 
-// --- boot -----------------------------------------------------------------
+/* ── boot ─────────────────────────────────────────────────────────────── */
+
 const presetSel = $('preset');
-function fillPresets(presets) {
-  presetSel.innerHTML = '';
-  for (const p of presets) {
-    const o = document.createElement('option');
-    o.value = p.id;
-    o.textContent = p.label;
-    presetSel.appendChild(o);
-  }
+let presets = FALLBACK_PRESETS;
+
+function fillPresets(list) {
+  presets = list;
+  presetSel.replaceChildren(
+    ...list.map((p) => {
+      const o = document.createElement('option');
+      o.value = p.id;
+      o.textContent = p.label;
+      return o;
+    }),
+  );
+  updatePresetCap();
 }
-fillPresets(Object.entries(FALLBACK_PRESETS).map(([id, label]) => ({ id, label })));
+function updatePresetCap() {
+  const p = presets.find((x) => x.id === presetSel.value) || presets[0];
+  $('presetCap').textContent = p && p.blurb ? p.blurb : 'The panel’s segment and country mix.';
+}
+fillPresets(FALLBACK_PRESETS);
+presetSel.addEventListener('change', updatePresetCap);
 
 fetch('/api/health')
   .then((r) => r.json())
   .then((h) => {
     const b = $('modeBadge');
-    if (h.mode === 'live') b.textContent = '● LIVE — Fireworks';
-    else { b.textContent = '● DEMO MODE (no API key)'; b.classList.add('demo'); }
+    state.mode = h.mode === 'live' ? 'live' : 'demo';
+    state.model = h.model || 'auto';
+    b.textContent = h.mode === 'live' ? `Live · ${h.model || 'Nexus Auto'}` : 'Demo mode · no API key';
+    b.classList.toggle('is-demo', h.mode !== 'live');
+    b.title =
+      h.mode === 'live'
+        ? `Buyers are answered by ${h.model || 'Nexus Auto'} on Fireworks open-weight inference.`
+        : 'No API key on this deployment, so buyers come from a deterministic offline simulation.';
     if (Array.isArray(h.presets) && h.presets.length) fillPresets(h.presets);
     if (h.chunkSize) state.chunkSize = h.chunkSize;
     if (h.chunkParallel) state.chunkParallel = h.chunkParallel;
     if (h.buyers) state.total = h.buyers;
-    $('buyersHint').textContent = `${state.total.toLocaleString()} simulated buyers`;
+    $('panelSize').textContent = state.total.toLocaleString();
+    $('liveTotal').textContent = state.total.toLocaleString();
   })
-  .catch(() => {});
+  .catch(() => {
+    const b = $('modeBadge');
+    b.textContent = 'Server unreachable';
+    b.classList.add('is-down');
+  });
 
-// tabs
+/* ── views ────────────────────────────────────────────────────────────── */
+
+const VIEWS = {
+  setup: { title: 'Demand read', view: 'setupView', head: 'setupHead', actions: 'setupActions' },
+  run: { title: 'Interviewing buyers', view: 'runView', head: 'runHead', actions: 'runActions' },
+  report: { title: 'Demand read', view: 'reportView', head: 'reportHead', actions: 'reportActions' },
+};
+
+function showView(name) {
+  for (const [key, v] of Object.entries(VIEWS)) {
+    const on = key === name;
+    $(v.view).hidden = !on;
+    $(v.head).hidden = !on;
+    $(v.actions).hidden = !on;
+  }
+  $('pageTitle').textContent = VIEWS[name].title;
+  $('footRun').textContent = '';
+  window.scrollTo({ top: 0 });
+}
+
+/* ── setup form ───────────────────────────────────────────────────────── */
+
 let tab = 'pitch';
-for (const t of document.querySelectorAll('.tab')) {
+for (const t of document.querySelectorAll('.tab[data-tab]')) {
   t.addEventListener('click', () => {
     tab = t.dataset.tab;
-    document.querySelectorAll('.tab').forEach((x) => x.classList.toggle('active', x === t));
+    document.querySelectorAll('.tab[data-tab]').forEach((x) => {
+      const on = x === t;
+      x.classList.toggle('is-on', on);
+      x.setAttribute('aria-selected', String(on));
+    });
     $('tabPitch').hidden = tab !== 'pitch';
     $('tabUrl').hidden = tab !== 'url';
   });
 }
 
-$('startBtn').addEventListener('click', start);
+$('sampleBtn').addEventListener('click', () => {
+  document.querySelector('.tab[data-tab="pitch"]').click();
+  $('pitch').value = SAMPLE_PITCH;
+  $('pitch').focus();
+  $('pitch').setSelectionRange(SAMPLE_PITCH.length, SAMPLE_PITCH.length);
+});
+
+$('setupForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  start();
+});
 $('pitch').addEventListener('keydown', (e) => {
   if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') start();
 });
+
+$('stopBtn').addEventListener('click', () => {
+  if (!state.running) return;
+  state.stopped = true;
+  state.abort?.abort();
+  $('stopBtn').disabled = true;
+  $('runHead').textContent = 'Stopping. Reading what already landed…';
+});
 $('againBtn').addEventListener('click', () => {
-  $('resultCard').hidden = true;
-  $('inputCard').hidden = false;
-  window.scrollTo({ top: 0, behavior: 'smooth' });
+  showView('setup');
+  $('startBtn').disabled = false;
 });
 $('copyBtn').addEventListener('click', async () => {
   if (!state.shareText) return;
-  await navigator.clipboard.writeText(state.shareText);
-  toast('Summary copied');
+  try {
+    await navigator.clipboard.writeText(state.shareText);
+    toast('Summary copied to the clipboard');
+  } catch {
+    toast('Copy failed. Select the text instead');
+  }
 });
+$('csvBtn').addEventListener('click', exportCsv);
 $('cardBtn').addEventListener('click', () => {
   if (state.results) renderCard(state.results, state.shareText, state.mode);
 });
 
-// --- run ------------------------------------------------------------------
+/* ── run ──────────────────────────────────────────────────────────────── */
+
 async function start() {
   if (state.running) return;
   const urlMode = tab === 'url';
   const url = urlMode ? $('url').value.trim() : '';
   let pitch = urlMode ? '' : $('pitch').value.trim();
-  if (!pitch && !url) { toast('Paste a pitch or a URL first'); return; }
+  if (!pitch && !url) {
+    toast(urlMode ? 'Paste a landing page URL first' : 'Write the pitch first');
+    (urlMode ? $('url') : $('pitch')).focus();
+    return;
+  }
 
   state.running = true;
-  $('startBtn').disabled = true;
-  $('inputCard').hidden = true;
-  $('resultCard').hidden = true;
-  $('runCard').hidden = false;
-  $('feed').innerHTML = '';
-  $('counter').textContent = '0';
-  $('bar').style.width = '0%';
-  $('chipConv').textContent = '–';
-  $('chipWtp').textContent = '–';
-  $('chipRate').textContent = '–';
-  $('runStatus').textContent = 'Waking the swarm…';
+  state.stopped = false;
+  state.abort = new AbortController();
   state.results = null;
+  state.raw = [];
   state.verdict = '';
   state.shareText = '';
-  window.scrollTo({ top: 0 });
-
+  state.showAll = false;
+  $('startBtn').disabled = true;
+  $('stopBtn').disabled = false;
+  showView('run');
+  $('feed').replaceChildren(emptyLine('Waiting for the first buyers to answer…'));
+  $('liveSegs').replaceChildren(emptyLine('A segment appears once one of its buyers has answered.'));
+  $('liveCount').textContent = '0';
+  $('liveConv').textContent = '–';
+  $('liveWtp').textContent = '–';
+  $('liveRate').textContent = '–';
+  $('bar').style.width = '0%';
+  $('progressBar').setAttribute('aria-valuenow', '0');
+  $('runHead').textContent = 'Waking the swarm…';
   const total = state.total;
   const chunkSize = state.chunkSize;
-  const seed = Math.floor(Math.random() * 2 ** 31);
+  const seed = state.seed ?? Math.floor(Math.random() * 2 ** 31);
   state.seed = seed;
   const preset = presetSel.value;
+  const startedAt = performance.now();
 
-  const feed = $('feed');
-  const started = performance.now();
   const queue = [];
   const results = new Array(total);
-  let done = 0, buys = 0, failed = 0;
-  const wtps = [];
+  let done = 0;
+  let buys = 0;
+  let failed = 0;
   let drained = 0;
-  let mode = 'demo';
+  let mode = state.mode;
+  const wtps = [];
+  const segTally = new Map();
+  const feed = $('feed');
 
-  // paced drain so the counter visibly climbs even when chunks land instantly
+  // The counter climbs smoothly even when a whole batch lands at once; a deep-linked run
+  // (?auto=1) renders at once instead of pacing itself for the camera.
+  const pace = new URLSearchParams(location.search).get('auto') === '1' ? 2000 : 6;
   const drain = setInterval(() => {
-    for (let k = 0; k < 8 && queue.length; k++) {
+    const batch = queue.length > 120 ? 60 : pace;
+    for (let k = 0; k < batch && queue.length; k++) {
       const ev = queue.shift();
       drained++;
       if (ev.buy) buys++;
-      if (typeof ev.wtp === 'number') wtps.push(ev.wtp);
-      addItem(feed, ev);
-      if (drained % 10 === 0 || drained === total) {
-        $('bar').style.width = `${(drained / total) * 100}%`;
-        $('chipConv').textContent = drained ? `${Math.round((buys / drained) * 100)}%` : '–';
-        const med = median(wtps.filter((w) => w > 0));
-        $('chipWtp').textContent = med ? `$${med}` : '–';
-        const secs = Math.max(0.5, (performance.now() - started) / 1000);
-        $('chipRate').textContent = `${Math.round(drained / secs)}/s`;
-      }
+      if (typeof ev.wtp === 'number' && ev.wtp > 0) wtps.push(ev.wtp);
+      const key = ev.segmentName || 'Unknown';
+      if (!segTally.has(key)) segTally.set(key, { n: 0, buys: 0 });
+      const t = segTally.get(key);
+      t.n++;
+      if (ev.buy) t.buys++;
+      addFeedItem(feed, ev);
+      if (drained % 8 === 0) paintLive(segTally, drained, buys, wtps, startedAt, total);
     }
-    $('counter').textContent = drained.toLocaleString();
   }, 40);
 
   try {
     if (urlMode) {
-      $('runStatus').textContent = 'Fetching landing page…';
+      $('runHead').textContent = 'Fetching the landing page…';
       const r = await fetch('/api/pitch', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -152,16 +244,17 @@ async function start() {
       if (!r.ok) throw new Error(j.error || 'could not fetch that URL');
       pitch = j.pitch;
     }
-    if (!pitch || pitch.length < 20) throw new Error('Pitch is too short to judge.');
+    if (!pitch || pitch.length < 20) throw new Error('The pitch is too short to judge. Give it 20 characters or more.');
 
     const chunks = Math.ceil(total / chunkSize);
-    $('runStatus').textContent = `Interviewing ${total} buyers in ${chunks} parallel batches…`;
+    $('runHead').textContent = `Interviewing ${total.toLocaleString()} buyers in ${chunks} parallel batches. One fast model call each.`;
 
     const runChunk = async (chunkIndex) => {
       const res = await fetch('/api/chunk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ pitch, preset, seed, buyers: total, chunkIndex, chunkSize }),
+        signal: state.abort.signal,
       });
       if (!res.ok || !res.body) throw new Error(`batch ${chunkIndex} failed (${res.status})`);
       const reader = res.body.getReader();
@@ -177,12 +270,20 @@ async function start() {
           buf = buf.slice(nl + 1);
           if (!line) continue;
           let ev;
-          try { ev = JSON.parse(line); } catch { continue; }
+          try {
+            ev = JSON.parse(line);
+          } catch {
+            continue;
+          }
           if (ev.type === 'meta') {
             mode = ev.mode;
-            if (ev.mode === 'live') $('runStatus').textContent = `${ev.model} is interviewing ${total} buyers in parallel…`;
+            if (ev.mode === 'live') {
+              state.model = ev.model || state.model;
+              $('runHead').textContent = `${state.model} is interviewing ${total.toLocaleString()} buyers in parallel.`;
+            }
           } else if (ev.type === 'buyer') {
             results[ev.i] = { ok: true, value: ev };
+            state.raw[ev.i] = ev;
             done++;
             queue.push(ev);
           } else if (ev.type === 'fail') {
@@ -195,41 +296,50 @@ async function start() {
       }
     };
 
-    // bounded scheduler: keep `chunkParallel` batches in flight, not all of them
+    // bounded scheduler: keep `chunkParallel` batches in flight, never all of them
     const outcomes = [];
     let nextChunk = 0;
     await Promise.all(
       Array.from({ length: Math.min(state.chunkParallel, chunks) }, async () => {
         while (nextChunk < chunks) {
           const i = nextChunk++;
+          if (state.stopped) return;
           try {
             await runChunk(i);
             outcomes.push({ status: 'fulfilled' });
           } catch (e) {
-            outcomes.push({ status: 'rejected', reason: e });
+            outcomes.push({ status: state.stopped ? 'stopped' : 'rejected', reason: e });
           }
         }
       }),
     );
-    for (const o of outcomes) if (o.status === 'rejected') failed = Math.min(total, failed + Math.ceil(total / chunks));
+    for (const o of outcomes) {
+      if (o.status === 'rejected') failed = Math.min(total, failed + Math.ceil(total / chunks));
+    }
 
-    // wait for the feed to drain
+    // let the feed drain before the report replaces it
     await new Promise((resolve) => {
       const t = setInterval(() => {
-        if (!queue.length && drained >= done - failed) { clearInterval(t); resolve(); }
+        if (!queue.length && drained >= done - failed) {
+          clearInterval(t);
+          resolve();
+        }
       }, 60);
     });
     clearInterval(drain);
+    state.durationMs = performance.now() - startedAt;
     $('bar').style.width = '100%';
-    $('counter').textContent = Math.max(0, done - failed).toLocaleString();
-    $('chipConv').textContent = `${Math.round((buys / Math.max(1, drained)) * 100)}%`;
+    $('progressBar').setAttribute('aria-valuenow', '100');
+    paintLive(segTally, Math.max(0, done - failed), buys, wtps, startedAt, total);
 
-    const stats = aggregate(results);
+    const stats = aggregate(results.filter(Boolean));
+    stats.failed = failed;
+    stats.requested = total;
+    if (!stats.total) throw new Error('No buyer answered. Check the API key and the model.');
     state.mode = mode;
     state.results = stats;
-    if (!stats.total) throw new Error('No buyer answered. Check the API key / model.');
 
-    $('runStatus').textContent = 'Writing the verdict…';
+    $('runHead').textContent = 'Writing the verdict…';
     try {
       const vr = await fetch('/api/verdict', {
         method: 'POST',
@@ -242,12 +352,21 @@ async function start() {
       state.verdict = fallbackVerdict(stats);
     }
 
+    state.pitch = pitch.replace(/\s+/g, ' ').trim().slice(0, 220);
     state.shareText = shareText({ pitch, stats, verdict: state.verdict, seed, mode });
-    finish();
+    finish(pitch);
   } catch (e) {
-    toast(e.message || 'Run failed');
-    $('runStatus').textContent = `✗ ${e.message || 'Run failed'}`;
-    $('inputCard').hidden = false;
+    clearInterval(drain);
+    if (state.stopped && state.results) {
+      finish();
+      return;
+    }
+    const msg = e && e.message ? e.message : 'Run failed';
+    toast(msg);
+    showView('setup');
+    $('setupHint').textContent = msg;
+    $('setupHint').style.color = 'var(--negative)';
+    $('setupHint').setAttribute('role', 'alert');
   } finally {
     clearInterval(drain);
     state.running = false;
@@ -255,95 +374,359 @@ async function start() {
   }
 }
 
-function finish() {
-  $('runCard').hidden = true;
-  renderResults(state.results, state.verdict);
-  $('resultCard').hidden = false;
+function paintLive(segTally, count, buys, wtps, startedAt, total) {
+  $('liveCount').textContent = count.toLocaleString();
+  $('bar').style.width = `${Math.min(100, (count / total) * 100)}%`;
+  $('progressBar').setAttribute('aria-valuenow', String(Math.round(Math.min(100, (count / total) * 100))));
+  $('liveConv').textContent = count ? `${Math.round((buys / count) * 100)}%` : '–';
+  const sorted = [...wtps].sort((a, b) => a - b);
+  const med = sorted.length ? sorted[Math.floor(sorted.length / 2)] : 0;
+  $('liveWtp').textContent = med ? `$${med}` : '–';
+  const secs = Math.max(0.5, (performance.now() - startedAt) / 1000);
+  $('liveRate').textContent = count ? `${Math.round(count / secs)}` : '–';
+
+  const rows = [...segTally.entries()]
+    .map(([label, t]) => ({ label, n: t.n, pct: t.n ? Math.round((t.buys / t.n) * 100) : 0 }))
+    .sort((a, b) => b.pct - a.pct || b.n - a.n)
+    .slice(0, 8);
+  if (!rows.length) return;
+  $('liveSegs').replaceChildren(...rows.map(liveSegRow));
 }
 
-// --- feed -----------------------------------------------------------------
-function addItem(feed, ev) {
+function liveSegRow(r) {
+  const el = document.createElement('div');
+  el.className = 'rank-row';
+  el.innerHTML = `
+    <span class="r-label">${esc(r.label)}</span>
+    <span class="r-bar">${r.pct ? `<i style="width:${Math.max(3, r.pct)}%"></i>` : ''}</span>
+    <span class="r-pct">${r.pct}%</span>`;
+  return el;
+}
+
+function addFeedItem(feed, ev) {
+  const placeholder = feed.querySelector('.empty');
+  if (placeholder) placeholder.remove();
   const el = document.createElement('div');
   el.className = 'fitem';
+  const who = [ev.segmentName || 'Buyer', ev.age ? `${ev.age}` : '', ev.countryName || ''].filter(Boolean).join(' · ');
   el.innerHTML = `
-    <span class="who">${esc(ev.flag || '🌐')} ${esc(ev.segmentName || 'Buyer')} · ${ev.age ?? ''}</span>
-    <span class="txt">${esc(ev.reaction)}</span>
-    ${ev.wtp > 0 ? `<span class="pill wtp">$${ev.wtp}/mo</span>` : ''}
-    <span class="pill ${ev.buy ? 'buy' : 'pass'}">${ev.buy ? 'BUY' : 'PASS'}</span>`;
+    <p class="txt">${esc(ev.reaction || '')}</p>
+    <div class="fmeta">
+      <span class="who">${esc(who)}</span>
+      ${ev.wtp > 0 ? `<span class="wtp">$${ev.wtp}/mo</span>` : ''}
+      <span class="tag ${ev.buy ? 'buy' : 'pass'}">${ev.buy ? 'Would buy' : 'Passed'}</span>
+    </div>`;
   feed.prepend(el);
-  while (feed.children.length > 60) feed.lastChild.remove();
+  while (feed.children.length > 40) feed.lastChild.remove();
 }
 
-// --- results --------------------------------------------------------------
-function renderResults(s, verdict) {
+/* ── report ───────────────────────────────────────────────────────────── */
+
+function finish() {
+  showView('report');
+  renderReport(state.results, state.verdict);
+  const secs = Math.round(state.durationMs / 1000);
+  $('footRun').textContent = `${state.total.toLocaleString()} buyers · ${secs}s · seed ${state.seed}`;
+}
+
+
+
+function renderReport(s, verdict) {
   $('verdict').textContent = verdict || '—';
-  $('verdictMeta').innerHTML =
-    `<b>${s.total}</b> buyers responded · <b>${s.conversionPct}%</b> would buy · median WTP <b>$${s.price.median || 0}/mo</b>` +
-    (s.failed ? ` · <b>${s.failed}</b> calls failed` : '');
 
-  const maxPct = Math.max(10, ...s.bySegment.map((r) => r.pct), ...s.byCountry.map((r) => r.pct));
-  $('segRows').replaceChildren(...s.bySegment.map(barRow(maxPct, (r) => `${r.label}`)));
-  $('countryRows').replaceChildren(...s.byCountry.map(barRow(maxPct, (r) => `${r.flag} ${r.label}`)));
+  const best = s.bySegment.find((x) => x.n >= 5) || s.bySegment[0];
+  const paid = s.total - Math.round((s.payingPct / 100) * s.total);
+  const meta = [
+    `${s.total.toLocaleString()} buyers answered${state.stopped ? ' (run stopped early)' : ''}`,
+    s.failed ? `${s.failed} calls failed` : '',
+    `${Math.round(state.durationMs / 1000)}s`,
+    `seed ${state.seed}`,
+    state.mode === 'live' ? `${state.model} · live` : 'offline demo panel',
+  ].filter(Boolean);
+  $('runMeta').textContent = meta.join(' · ');
+  $('runPitch').textContent = state.pitch ? `Tested: ${state.pitch}` : '';
 
-  $('objections');
-  $('objections').replaceChildren(...(s.objections.length
-    ? s.objections.map((o) => {
+  // KPI strip: the answer figure leads, the rest stay siblings
+  $('kpis').replaceChildren(
+    kpi('Would buy', `${s.conversionPct}%`, `${s.buys.toLocaleString()} of ${s.total.toLocaleString()} buyers said yes`, true),
+    kpi('Median would pay', `$${s.price.median}`, 'middle of the buyers who named a price', false, '/mo'),
+    kpi('Price sweet spot', `$${s.price.sweetSpot}`, 'the median, rounded to a listable price', false, '/mo'),
+    kpi('Would pay nothing', `${100 - s.payingPct}%`, `${paid.toLocaleString()} buyers said $0`, false),
+    kpi('Best segment', best ? best.label : '—', best ? `${best.pct}% would buy · ${best.n} buyers` : 'no segment data', false, '', true),
+  );
+
+  renderBreakdown(s);
+  renderObjections(s);
+  renderPrice(s);
+  renderQuotes(s);
+
+  $('priceCap').textContent =
+    s.price.median > 0
+      ? `How many buyers land in each price band. The marker is the sweet spot, $${s.price.sweetSpot}/mo. Quartiles and medians cover only the buyers who named a price above zero.`
+      : 'How many buyers land in each price band. Nobody named a price above zero on this pitch.';
+}
+
+function kpi(label, value, sub, lead, unit = '', small = false) {
+  const el = document.createElement('div');
+  el.className = lead ? 'kpi lead' : 'kpi';
+  el.innerHTML = `
+    <span class="k-label">${esc(label)}</span>
+    <span class="k-value"${small ? ' style="font-size:18px;font-weight:500"' : ''}>${esc(value)}${unit ? `<span class="unit">${esc(unit)}</span>` : ''}</span>
+    <span class="k-sub">${esc(sub)}</span>`;
+  return el;
+}
+
+const BREAK_CAPS = {
+  segment: 'Would-buy rate per segment, with how many buyers were in it and what they would pay.',
+  country: 'Would-buy rate per country. Small panels swing hard, so read the buyer count beside the rate.',
+  budget: 'What buyers said their monthly software budget was, against what they would actually pay for this.',
+  age: 'Would-buy rate by age. Under-25s usually say no first; if the over-35s carry it, that is who to write for.',
+};
+const BREAK_HEADS = { segment: 'Segment', country: 'Country', budget: 'Stated budget', age: 'Age' };
+
+function renderBreakdown(s) {
+  const kind = state.breakdown;
+  const source =
+    kind === 'country' ? s.byCountry : kind === 'budget' ? s.byBudget : kind === 'age' ? s.byAge : s.bySegment;
+  $('breakCap').textContent = BREAK_CAPS[kind];
+  for (const t of document.querySelectorAll('.tab[data-break]')) {
+    const on = t.dataset.break === kind;
+    t.classList.toggle('is-on', on);
+    t.setAttribute('aria-selected', String(on));
+  }
+
+  const maxPct = Math.max(10, ...source.map((r) => r.pct));
+  const rows = state.showAll ? source : source.slice(0, 7);
+  const head = document.createElement('div');
+  head.className = 'rank-head';
+  head.innerHTML = `<span>${BREAK_HEADS[kind] || 'Group'}</span><span></span><span>Would buy</span><span>Buyers</span><span>Median pay</span>`;
+
+  const body = rows.length
+    ? rows.map((r) => {
         const el = document.createElement('div');
-        el.className = 'obj';
+        el.className = 'rank-row';
         el.innerHTML = `
-          <div class="otop"><span class="otag">${esc(cap(o.tag))}</span><span class="ocount">${o.count} buyers · ${o.share}%</span></div>
-          ${[...new Set(o.quotes || [])].slice(0, 2).map((q) => `<p class="oq">${esc(q)}</p>`).join('')}`;
+          <span class="r-label">${esc(r.label)}</span>
+          <span class="r-bar"><i style="width:${Math.max(2, (r.pct / maxPct) * 100)}%"></i></span>
+          <span class="r-pct">${r.pct}%</span>
+          <span class="r-n">${r.n}<span class="n-word"> buyers</span></span>
+          <span class="r-wtp">${r.medWtp ? `$${r.medWtp}/mo` : '—'}</span>`;
         return el;
       })
-    : [Object.assign(document.createElement('p'), { className: 'hint', textContent: 'No dominant objections surfaced.' })]));
+    : [emptyLine('No group data for this run.')];
 
-  const maxBar = Math.max(1, ...s.price.bars.map((b) => b.count));
-  $('priceBars').replaceChildren(...s.price.bars.map((b) => {
-    const col = document.createElement('div');
-    col.className = 'pcol';
-    const h = Math.max(3, Math.round((b.count / maxBar) * 100));
-    col.innerHTML = `<span class="pv">${b.count}</span><i style="height:${h}%"></i><span class="pl">${esc(b.label)}</span>`;
-    return col;
-  }));
-  $('sweetSpot').innerHTML =
-    `Price sweet spot: <b>$${s.price.sweetSpot}/mo</b> — ${s.price.payingShare}% of buyers would pay anything at all.`;
+  $('breakRows').replaceChildren(head, ...body);
 
-  $('seedOut').textContent = `run seed ${state.seed}${state.mode === 'demo' ? ' · demo mode' : ''}`;
+  const more = $('breakMore');
+  if (source.length > 7) {
+    more.hidden = false;
+    more.textContent = state.showAll ? 'Show top 7 only' : `Show all ${source.length}`;
+  } else {
+    more.hidden = true;
+  }
 }
 
-function barRow(maxPct, labeler) {
-  return (r) => {
-    const el = document.createElement('div');
-    el.className = 'brow';
-    el.innerHTML = `
-      <span class="bl">${esc(labeler(r))}</span>
-      <span class="bar"><i style="width:${Math.max(2, (r.pct / maxPct) * 100)}%"></i></span>
-      <span class="bp">${r.pct}%<small>${r.n}</small></span>`;
-    return el;
+for (const t of document.querySelectorAll('.tab[data-break]')) {
+  t.addEventListener('click', () => {
+    state.breakdown = t.dataset.break;
+    state.showAll = false;
+    if (state.results) renderBreakdown(state.results);
+  });
+}
+$('breakMore').addEventListener('click', () => {
+  state.showAll = !state.showAll;
+  if (state.results) renderBreakdown(state.results);
+});
+
+function renderObjections(s) {
+  const totalTagged = s.objections.reduce((n, o) => n + o.count, 0);
+  $('objMeta').textContent = totalTagged ? `${totalTagged.toLocaleString()} objections · ${s.total.toLocaleString()} buyers` : '';
+  if (!s.objections.length) {
+    $('objections').replaceChildren(emptyLine('No buyer named an objection. Everyone either bought or said nothing was in the way.'));
+    return;
+  }
+  const max = Math.max(...s.objections.map((o) => o.count));
+  $('objections').replaceChildren(
+    ...s.objections.slice(0, 5).map((o, i) => {
+      const el = document.createElement('div');
+      el.className = i === 0 ? 'obj is-top' : 'obj';
+      el.innerHTML = `
+        <div class="obj-top">
+          <span class="obj-label">${esc(o.label)}</span>
+          <span class="obj-count">${o.count} buyers · ${o.share}% of no's</span>
+        </div>
+        <div class="obj-bar"><i style="width:${Math.max(3, (o.count / max) * 100)}%"></i></div>
+        ${i < 3 && o.quotes.length ? o.quotes.slice(0, 2).map((q) => `<p class="obj-q">${esc(q)}</p>`).join('') : ''}`;
+      return el;
+    }),
+  );
+}
+
+function renderPrice(s) {
+  const bars = s.price.bars;
+  const labels = bars.map((b) => b.label);
+  const values = bars.map((b) => b.count);
+  const bounds = [[0, 0], [1, 10], [11, 25], [26, 50], [51, 100], [101, 200], [201, Infinity]];
+  const spot = s.price.sweetSpot;
+  const spotIdx = bounds.findIndex(([a, b]) => spot >= a && spot <= b);
+  const chart = $('priceChart');
+  chart.replaceChildren();
+
+  // A phone gets the same data as a bar list: seven columns cannot carry their labels at 390px.
+  if (window.innerWidth < 700) {
+    const max = Math.max(1, ...values);
+    const head = document.createElement('div');
+    head.className = 'rank-head';
+    head.innerHTML = '<span>Price band</span><span></span><span>Buyers</span>';
+    chart.replaceChildren(
+      head,
+      ...bars.map((b, i) => {
+        const el = document.createElement('div');
+        el.className = 'rank-row';
+        el.innerHTML = `
+          <span class="r-label">${esc(b.label)}${i === spotIdx ? ' <small>sweet spot</small>' : ''}</span>
+          <span class="r-bar"><i style="width:${Math.max(2, (b.count / max) * 100)}%;${i === spotIdx ? '' : 'background:#4f4f4f'}"></i></span>
+          <span class="r-pct">${b.count}</span>`;
+        return el;
+      }),
+    );
+    return;
+  }
+
+  if (typeof Charts === 'undefined') return;
+  Charts.bars(chart, {
+    labels,
+    values,
+    height: window.innerWidth < 700 ? 200 : 240,
+    highlight: spotIdx >= 0 ? spotIdx : null,
+    format: (v) => `${v} buyer${v === 1 ? '' : 's'}`,
+    annotations: spotIdx > 0 ? [{ at: spotIdx, label: `Sweet spot $${spot}/mo`, short: `$${spot}/mo` }] : undefined,
+  });
+
+  const pct = (n) => `${Math.round((n / Math.max(1, s.total)) * 100)}%`;
+  $('pricePcts').replaceChildren(
+    pctCell('Payers: bottom quarter', s.price.p25 ? `$${s.price.p25}/mo` : '$0'),
+    pctCell('Payers: half up to', s.price.median ? `$${s.price.median}/mo` : '$0'),
+    pctCell('Payers: top quarter', s.price.p75 ? `$${s.price.p75}/mo` : '$0'),
+    pctCell('Payers: top 10%', s.price.p90 ? `$${s.price.p90}/mo` : '$0'),
+  );
+}
+
+function pctCell(label, value) {
+  const el = document.createElement('div');
+  el.className = 'pctcell';
+  el.innerHTML = `<span>${esc(label)}</span><b>${esc(value)}</b>`;
+  return el;
+}
+
+function renderQuotes(s) {
+  const kind = state.quoteTab;
+  for (const t of document.querySelectorAll('.tab[data-quotes]')) {
+    const on = t.dataset.quotes === kind;
+    t.classList.toggle('is-on', on);
+    t.setAttribute('aria-selected', String(on));
+  }
+  const all = kind === 'buy' ? s.quotes.buy : s.quotes.pass;
+  const list = all.slice(0, 5);
+  if (!list.length) {
+    $('quotes').replaceChildren(emptyLine(kind === 'buy' ? 'No buyer said yes on this pitch.' : 'Nobody passed. Every buyer would buy.'));
+    return;
+  }
+  const rows = list.map((q) => {
+      const el = document.createElement('div');
+      el.className = 'quote';
+      const meta = [q.segmentName, q.age ? `${q.age}` : '', q.countryName].filter(Boolean).join(' · ');
+      el.innerHTML = `
+        <p>“${esc(q.reaction)}”</p>
+        <div class="q-meta"><span>${esc(meta)}</span>${q.wtp ? `<b>$${q.wtp}/mo</b>` : '<span>no price named</span>'}</div>`;
+      return el;
+    });
+  if (all.length < 4) {
+    const note = document.createElement('p');
+    note.className = 'cap';
+    note.textContent =
+      kind === 'buy'
+        ? `Only ${all.length} of ${s.total} buyers said yes on this run. The Passed tab holds the rest.`
+        : `Only ${all.length} of ${s.total} buyers passed on this run. The Would buy tab holds the rest.`;
+    rows.push(note);
+  }
+  $('quotes').replaceChildren(...rows);
+}
+
+for (const t of document.querySelectorAll('.tab[data-quotes]')) {
+  t.addEventListener('click', () => {
+    state.quoteTab = t.dataset.quotes;
+    if (state.results) renderQuotes(state.results);
+  });
+}
+
+function emptyLine(text) {
+  const p = document.createElement('p');
+  p.className = 'empty';
+  p.textContent = text;
+  return p;
+}
+
+/* ── export ───────────────────────────────────────────────────────────── */
+
+function exportCsv() {
+  const rows = state.raw.filter(Boolean);
+  if (!rows.length) return;
+  const cols = [
+    ['buyer', (r) => r.i],
+    ['segment', (r) => r.segmentName],
+    ['country', (r) => r.countryName],
+    ['age', (r) => r.age],
+    ['role', (r) => r.role],
+    ['stated_budget', (r) => r.budget],
+    ['would_buy', (r) => (r.buy ? 'yes' : 'no')],
+    ['would_pay_usd_month', (r) => r.wtp],
+    ['objection_tag', (r) => r.tag],
+    ['reaction', (r) => r.reaction],
+    ['objection', (r) => r.objection],
+  ];
+  const q = (v) => {
+    const s = v == null ? '' : String(v);
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
   };
+  const lines = [cols.map(([name]) => name).join(',')];
+  for (const r of rows) lines.push(cols.map(([, get]) => q(get(r))).join(','));
+  const blob = new Blob([lines.join('\n')], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `demand-read-${state.seed}-${rows.length}-buyers.csv`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast(`Exported ${rows.length} buyer rows`);
 }
 
-// --- utils ----------------------------------------------------------------
-function esc(s) { const d = document.createElement('span'); d.textContent = String(s ?? ''); return d.innerHTML; }
-function cap(s) { return String(s).charAt(0).toUpperCase() + String(s).slice(1); }
-function median(a) { if (!a.length) return 0; const t = [...a].sort((x, y) => x - y); const m = Math.floor(t.length / 2); return t.length % 2 ? t[m] : Math.round((t[m - 1] + t[m]) / 2); }
+/* ── utils ────────────────────────────────────────────────────────────── */
+
+function esc(s) {
+  const d = document.createElement('span');
+  d.textContent = String(s ?? '');
+  return d.innerHTML;
+}
 function toast(msg) {
   const t = document.createElement('div');
   t.className = 'toast';
+  t.setAttribute('role', 'status');
   t.textContent = msg;
   document.body.appendChild(t);
-  setTimeout(() => t.remove(), 2600);
+  setTimeout(() => t.remove(), 3200);
 }
 
-// share text mirrors lib/aggregate.js shareText (client copy, no server round-trip)
-function shareText({ pitch, stats, verdict, seed, mode }) {
-  const first = (pitch || '').replace(/\s+/g, ' ').trim().slice(0, 90);
-  const obj = stats.objections.map((o) => o.tag).join(', ') || 'none';
-  return [
-    '1000 Customers Before You Ship — demand read in under a minute',
-    `Pitch: ${first}${(pitch || '').length > 90 ? '…' : ''}`,
-    `Verdict: ${verdict}`,
-    `Conversion: ${stats.conversionPct}% would buy · Price sweet spot: $${stats.price.sweetSpot}/mo · Top objections: ${obj}`,
-    `Run seed ${seed}${mode === 'demo' ? ' (offline demo mode)' : ''} · Powered by Nexus Auto on Fireworks`,
-  ].join('\n');
+/* ── deep link: ?pitch=…&preset=…&seed=…&auto=1 ───────────────────────── */
+
+const params = new URLSearchParams(location.search);
+if (params.get('pitch')) $('pitch').value = params.get('pitch').slice(0, 2000);
+if (params.get('preset') && [...presetSel.options].some((o) => o.value === params.get('preset'))) {
+  presetSel.value = params.get('preset');
+  updatePresetCap();
+}
+if (params.get('seed') && Number(params.get('seed')) > 0) state.seed = Math.floor(Number(params.get('seed')));
+if (params.get('auto') === '1' && $('pitch').value.trim()) {
+  // wait for /api/health so the panel size and mode are known before the run starts
+  const kick = () => start();
+  setTimeout(kick, 350);
 }

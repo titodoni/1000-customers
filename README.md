@@ -14,14 +14,27 @@ through `Nexus Auto` routing; only fast, cheap open-weight inference makes that 
 
 ## What you get
 
-- **Swarm counter** climbing live, buyer reactions streaming in with objections and
-  willingness to pay
-- **Demand map**: conversion estimate by segment and country
-- **Top 3 objections** with real sample quotes
-- **Price sweet spot** + willingness-to-pay curve
-- **One verdict line** written by the model from the aggregate stats
-- **Shareable result card** (1200×630 PNG) + copyable text summary
+One screen per state: set up, watch, read. No scrolling to find the answer.
 
+**While it runs** — buyers answered so far, would-buy rate so far, median willingness to pay,
+throughput, a live feed of reactions in the buyers' own words, and a running would-buy rate per
+segment. A **Stop the run** button ends it early and reports on what already landed.
+
+**The report**
+
+- **Verdict line** written by the model from the aggregate stats
+- **Five numbers**: would buy · median would pay · price sweet spot · would pay nothing · best
+  segment — each with a plain-language subline, not just a label
+- **Where demand is**: would-buy rate per group with the group's size and median willingness to
+  pay, cut four ways (segments, countries, stated budget, age)
+- **What blocks them**: every no grouped into six reasons, with the buyers' own quotes
+- **What they would pay**: willingness-to-pay histogram with the sweet spot marked, plus the
+  bottom quarter, median, top quarter and top decile
+- **In their words**: sample reactions from buyers who said yes and from those who passed
+- **Export CSV** of all 1,000 buyer rows (persona, reaction, objection, would pay, would buy)
+- **Share card** (1200×630 PNG) and a copyable text summary
+
+Every definition is on the setup screen, so the five numbers are readable before you run anything.
 No accounts, no payments, no database. One run = one session.
 
 ## Run locally
@@ -49,6 +62,16 @@ UI is fully explorable — the badge in the header shows which mode you're in.
 | `CHUNK_PARALLEL` | `8` | Browser batch fan-out (Node host) |
 | `PORT` | `8787` | HTTP port |
 | `DEMO` | `0` | `1` forces offline demo mode even with a key |
+
+## Deep link a run
+
+The seed rebuilds the same 1,000 buyers, so a run can be reopened, argued about or screenshotted:
+
+```
+/?pitch=CollabDeck%3A%20a%20shared%20whiteboard%20for%20remote%20design%20teams&preset=global&seed=42
+```
+
+Add `&auto=1` to start the swarm on load.
 
 ## Sanity check
 
@@ -120,10 +143,12 @@ src/worker.js       Cloudflare Worker entry with the same API surface
 lib/buyers.js       segments, countries, presets, deterministic persona generator
 lib/prompt.js       buyer/verdict prompts + strict reply parsing (shared everywhere)
 lib/llm.js          Node Fireworks client, retries, process-wide concurrency limiter
-lib/aggregate.js    demand map aggregation + share text (also runs in the browser)
+lib/aggregate.js    demand map aggregation: rates, medians, percentiles, objection reasons,
+                    sample quotes, share text (also runs in the browser)
 lib/demo.js         offline demo swarm
 lib/fetchpitch.js   landing page URL → clean pitch text
-public/             dark, mobile-friendly UI (vanilla JS, no build step)
+public/             true-black UI, one screen per state (vanilla JS, no build step)
+public/charts.js    small SVG chart helper (bars, ticks, labels) for the price histogram
 public/card.js      canvas-rendered shareable result card
 ```
 

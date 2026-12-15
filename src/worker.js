@@ -130,6 +130,9 @@ async function handleChunk(req, env) {
             segmentName: b.segmentName,
             countryName: b.countryName,
             flag: b.flag,
+            age: b.age,
+            role: b.role,
+            budget: b.budget,
           });
           // up to 3 passes: cold starts and upstream hiccups should not cost buyers
           let pending = buyers;
@@ -206,7 +209,7 @@ export default {
           concurrency: CONCURRENCY,
           chunkSize: CHUNK_SIZE,
           chunkParallel: 6,
-          presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label })),
+          presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, blurb: p.blurb })),
         });
       }
       if (req.method === 'POST' && url.pathname === '/api/chunk') return handleChunk(req, env);

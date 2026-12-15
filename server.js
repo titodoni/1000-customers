@@ -142,6 +142,9 @@ async function handleChunk(req, res) {
           segmentName: b.segmentName,
           countryName: b.countryName,
           flag: b.flag,
+          age: b.age,
+          role: b.role,
+          budget: b.budget,
         }),
         (b, idx, r) => {
           if (r.ok) send({ type: 'buyer', i: b.i, ...r.value });
@@ -206,7 +209,7 @@ async function handleRun(req, res) {
     const onDone = (buyer, idx, r) => {
       done++;
       results[idx] = r;
-      if (r.ok) send({ type: 'buyer', i: buyer.i, persona: { segmentName: buyer.segmentName, countryName: buyer.countryName, flag: buyer.flag, age: buyer.age }, ...r.value, done });
+      if (r.ok) send({ type: 'buyer', i: buyer.i, persona: { segmentName: buyer.segmentName, countryName: buyer.countryName, flag: buyer.flag, age: buyer.age }, segmentName: buyer.segmentName, countryName: buyer.countryName, flag: buyer.flag, age: buyer.age, role: buyer.role, budget: buyer.budget, ...r.value, done });
       else if (done % 50 === 0) send({ type: 'progress', done });
     };
 
@@ -309,7 +312,7 @@ const server = http.createServer(async (req, res) => {
         concurrency: c.concurrency,
         chunkSize: 40,
         chunkParallel: clampInt(process.env.CHUNK_PARALLEL, 1, 32, 8),
-        presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label })),
+        presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, blurb: p.blurb })),
       }));
       return;
     }

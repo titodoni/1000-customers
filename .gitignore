@@ -6,3 +6,4 @@ tmp/
 public/lib/
 .wrangler/
 .dev.vars
+.taste-skill/
