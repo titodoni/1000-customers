@@ -8,6 +8,9 @@ Built for the **Fireworks Ultra-fast Buildathon**. Live demo mode uses 1000 para
 completions through `Nexus Auto` routing; only fast, cheap open-weight inference makes that
 sane.
 
+![Swarm running live](docs/screenshots/swarm-live.png)
+![Demand map](docs/screenshots/demand-map.png)
+
 ## What you get
 
 - **Swarm counter** climbing live, buyer reactions streaming in with objections and
