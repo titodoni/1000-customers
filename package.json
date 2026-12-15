@@ -1,0 +1,15 @@
+{
+  "name": "1000-customers-before-you-ship",
+  "version": "1.0.0",
+  "description": "Paste a pitch. 1000 simulated buyers react in parallel on Fireworks open-weight models via Nexus Auto. Demand map before you ship.",
+  "type": "module",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "license": "MIT"
+}

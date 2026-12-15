@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>1000 Customers Before You Ship</title>
+  <meta name="description" content="Paste a pitch. 1000 simulated buyers react in parallel. Demand map out before you ship." />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%230b0c10'/%3E%3Ctext x='32' y='44' font-size='34' text-anchor='middle' fill='%23ff6b2c' font-family='monospace' font-weight='bold'%3E1k%3C/text%3E%3C/svg%3E" />
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <span class="logo">1k</span>
+      <div>
+        <h1>1000 Customers <span class="accent">Before You Ship</span></h1>
+        <p class="tag">Paste a pitch or landing page. 1000 simulated buyers react in parallel. Demand map in under a minute.</p>
+      </div>
+    </div>
+    <div class="badges">
+      <span class="badge live-badge" id="modeBadge" title="">…</span>
+      <span class="badge">Nexus Auto · Fireworks</span>
+    </div>
+  </header>
+
+  <main>
+    <!-- INPUT -->
+    <section id="inputCard" class="card">
+      <div class="tabs">
+        <button class="tab active" data-tab="pitch">Pitch text</button>
+        <button class="tab" data-tab="url">Landing page URL</button>
+      </div>
+      <div id="tabPitch">
+        <textarea id="pitch" rows="6" placeholder="e.g. CollabDeck — a shared whiteboard for remote design teams. Real-time cursors, async video comments, $12/mo per seat. Free for 3 boards."></textarea>
+      </div>
+      <div id="tabUrl" hidden>
+        <input id="url" type="url" placeholder="https://yourlandingpage.com" />
+        <p class="hint">We fetch the page and use its text as the pitch.</p>
+      </div>
+      <div class="row">
+        <label for="preset">Buyer mix</label>
+        <select id="preset"></select>
+      </div>
+      <div class="row actions">
+        <span class="hint" id="buyersHint">1000 simulated buyers</span>
+        <button id="startBtn" class="primary">Run the swarm →</button>
+      </div>
+    </section>
+
+    <!-- RUN -->
+    <section id="runCard" class="card" hidden>
+      <div class="runhead">
+        <div class="counter-wrap">
+          <div class="counter" id="counter">0</div>
+          <div class="counter-sub">/ <span id="totalOut">1000</span> buyers in</div>
+        </div>
+        <div class="livechips">
+          <div class="chip big"><span id="chipConv">–</span><label>buy intent</label></div>
+          <div class="chip big"><span id="chipWtp">–</span><label>median WTP</label></div>
+          <div class="chip big"><span id="chipRate">–</span><label>buyers/s</label></div>
+        </div>
+      </div>
+      <div class="progress"><div id="bar"></div></div>
+      <div id="feed" class="feed" aria-live="polite"></div>
+      <p class="hint center" id="runStatus"></p>
+    </section>
+
+    <!-- RESULTS -->
+    <section id="resultCard" hidden>
+      <div class="verdict-wrap">
+        <label>Verdict</label>
+        <p id="verdict" class="verdict"></p>
+        <div class="verdict-meta" id="verdictMeta"></div>
+      </div>
+
+      <div class="grid">
+        <div class="panel">
+          <h2>Demand by segment</h2>
+          <div id="segRows" class="brows"></div>
+        </div>
+        <div class="panel">
+          <h2>Demand by country</h2>
+          <div id="countryRows" class="brows"></div>
+        </div>
+        <div class="panel">
+          <h2>Top objections</h2>
+          <div id="objections" class="objs"></div>
+        </div>
+        <div class="panel">
+          <h2>Price curve <span class="sub">willingness to pay, $/mo</span></h2>
+          <div id="priceBars" class="price"></div>
+          <div id="sweetSpot" class="sweet"></div>
+        </div>
+      </div>
+
+      <div class="share">
+        <button id="cardBtn" class="primary">Download share card</button>
+        <button id="copyBtn">Copy summary</button>
+        <button id="againBtn">New run</button>
+        <span class="hint" id="seedOut"></span>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>1000 parallel buyer agents on open-weight inference · Nexus Auto · Fireworks Ultra-fast Buildathon</span>
+    <span>No accounts · no tracking · runs in your session</span>
+  </footer>
+
+  <script src="/card.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>
