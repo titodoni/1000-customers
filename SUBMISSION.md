@@ -38,14 +38,19 @@ WHAT IT DOES
 - No accounts, no payments, no database.
 
 MEASURED
-- 1000 live buyer calls in ~30s at concurrency 48, zero failed calls (tested 15 Dec).
+- 1000 live buyer calls in ~55s on the Cloudflare Workers deployment, zero failed calls
+  (tested 15 Dec). Local Node host: 15-55s depending on upstream load.
 - Same seed reproduces the same 1000 buyers, so results are debatable, not magic.
 
+LIVE
+https://1000-customers.tito81.workers.dev
+
 STACK
-Node 24 (zero npm dependencies, no framework, no build step), vanilla HTML/CSS/JS
-frontend, NDJSON streaming over POST, Fireworks OpenAI-compatible API with the Nexus
-Auto router, Canvas 2D share card, Dockerfile for deploy. Runs in offline demo mode
-without a key so judges can review the UI immediately.
+Node 24 (zero runtime dependencies), Cloudflare Workers deployment (chunked fan-out, 8
+buyer calls per invocation), vanilla HTML/CSS/JS frontend, NDJSON streaming over POST,
+Fireworks OpenAI-compatible API with the Nexus Auto router, Canvas 2D share card, Dockerfile
+for self-host. Runs in offline demo mode without a key so judges can review the UI
+immediately.
 
 RUN IT
   cp .env.example .env      # set FIREWORKS_API_KEY
@@ -61,12 +66,14 @@ https://github.com/titodoni/1000-customers
 ## 03 · PROJECT.STACK (other stack, anything else you used)
 
 ```
-- Node.js 24, zero npm dependencies (no framework, no bundler, no build step)
+- Node.js 24, zero runtime dependencies (no framework, no bundler)
+- Cloudflare Workers + static assets (chunked fan-out, 8 buyer calls per invocation,
+  browser-side aggregation, retry passes)
 - Vanilla HTML/CSS/JS frontend; NDJSON stream over fetch POST for live reactions
 - Fireworks OpenAI-compatible inference API, Nexus Auto router (model `auto`,
-  reasoning_effort: none), 48 in-flight calls by default
+  reasoning_effort: none), 64 in-flight calls per Node host
 - Canvas 2D for the downloadable share card
-- Docker (single-stage node:24-alpine) for deploy
+- Docker (node:24-alpine) for self-host
 - Built in OpenCode with Nexus Auto as the coding model
 ```
 
@@ -133,10 +140,18 @@ Record 1280×720+, keep the URL bar visible. Redact the API key from any termina
 
 ## Pre-flight checklist
 
-- [ ] `.env` is gitignored (key never committed) — verified: `git ls-files` has no `.env`
-- [ ] `npm start` works from a clean clone with only `FIREWORKS_API_KEY` set
-- [ ] Demo fallback works with no key (judges may not have one)
-- [ ] Live run under 60s with 1000 buyers
-- [ ] Public repo pushed, remote check green
+- [x] `.env` / `.dev.vars` gitignored (key never committed)
+- [x] `npm start` works from a clean clone with only `FIREWORKS_API_KEY` set
+- [x] Demo fallback works with no key (judges may not have one)
+- [x] Live run under 60s with 1000 buyers (Workers deployment)
+- [x] Deployed: https://1000-customers.tito81.workers.dev
+- [x] Public repo pushed: https://github.com/titodoni/1000-customers
 - [ ] Demo video uploaded
 - [ ] Redacted Nexus screenshot ready (no key, no email in frame)
+
+## Redeploy
+
+```bash
+cd /home/tito/nexus2
+npm run deploy     # build public/lib + wrangler deploy
+```

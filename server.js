@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// 1000 Customers Before You Ship — zero-dependency server.
-// Static UI + NDJSON streaming simulation endpoint. Keys only from env.
+// 1000 Customers Before You Ship — zero-dependency Node server (local + self-host).
+// Static UI + streaming endpoints. Keys only from env.
 
 import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
@@ -8,18 +8,21 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from './lib/env.js';
-import { makeBuyers, personaText, SEGMENTS, PRESETS, rng } from './lib/buyers.js';
+import { makeBuyers, personaText, PRESETS } from './lib/buyers.js';
 import { askBuyer, verdictLine, pool, hasKey, config } from './lib/llm.js';
 import { aggregate, fallbackVerdict, shareText } from './lib/aggregate.js';
+import { demoBuyer, demoRng } from './lib/demo.js';
 import { fetchPitch } from './lib/fetchpitch.js';
 
 loadEnv();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const PUBLIC = path.join(__dirname, 'public');
+const LIB = path.join(__dirname, 'lib');
 const PORT = Number(process.env.PORT) || 8787;
 const MAX_BODY = 1 << 20;
 const DEFAULT_BUYERS = clampInt(process.env.BUYERS, 10, 2000, 1000);
+const BROWSER_LIB = new Set(['aggregate.js', 'buyers.js', 'prompt.js', 'demo.js']);
 
 function clampInt(v, min, max, dflt) {
   const n = parseInt(v, 10);
@@ -37,10 +40,9 @@ const MIME = {
   '.json': 'application/json',
 };
 
-async function serveStatic(req, res, pathname) {
-  let rel = pathname === '/' ? '/index.html' : pathname;
-  const file = path.normalize(path.join(PUBLIC, rel));
-  if (!file.startsWith(PUBLIC)) {
+async function serveFile(res, root, rel) {
+  const file = path.normalize(path.join(root, rel));
+  if (!file.startsWith(root)) {
     res.writeHead(403).end();
     return;
   }
@@ -59,6 +61,15 @@ async function serveStatic(req, res, pathname) {
   }
 }
 
+async function serveStatic(req, res, pathname) {
+  if (pathname.startsWith('/lib/')) {
+    const name = pathname.slice('/lib/'.length);
+    if (!BROWSER_LIB.has(name)) { res.writeHead(404).end(); return; }
+    return serveFile(res, LIB, name);
+  }
+  return serveFile(res, PUBLIC, pathname === '/' ? 'index.html' : pathname);
+}
+
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
@@ -75,7 +86,7 @@ function readJson(req) {
     req.on('end', () => {
       try {
         resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
-      } catch (e) {
+      } catch {
         reject(new Error('invalid JSON body'));
       }
     });
@@ -83,61 +94,70 @@ function readJson(req) {
   });
 }
 
-// ---------------------------------------------------------------------------
-// Offline demo simulation (used when no API key / DEMO=1): deterministic,
-// plausible buyer reactions derived from persona + pitch heuristics.
+const mode = () => (process.env.DEMO === '1' || !hasKey() ? 'demo' : 'live');
 
-const DEMO_POS = [
-  'This would save me hours every week.',
-  'Honestly, I would try this today.',
-  'Finally something built for my workflow.',
-  'This is the missing piece for my stack.',
-  'Straight to bookmarks, testing tonight.',
-  'Useful. Simple pitch, clear value.',
-];
-const DEMO_NEG = [
-  'Looks like a nice-to-have, not a need.',
-  'My current tools already do this.',
-  'Interesting, but not for me right now.',
-  'Feels early. Too rough to rely on.',
-  'Skeptical until I see real proof.',
-  'Nice idea, low priority for me.',
-];
-const DEMO_OBJECTIONS = {
-  price: ['too expensive for my budget', 'price is steep for what it does', 'hard to justify the cost'],
-  trust: ['never heard of the maker', 'worried about data handling', 'no reviews or proof yet'],
-  complexity: ['setup looks like a pain', 'too many steps to get value', 'unclear how it actually works'],
-  need: ['I do not have this problem', 'my problem is different', 'not painful enough to switch'],
-  alternative: ['my current tool already covers this', 'free alternatives exist', 'already built my own workaround'],
-  timing: ['will check back when it matures', 'too early for me to adopt', 'maybe next quarter'],
-};
-
-function demoBuyer(b, r) {
-  const seg = SEGMENTS[b.segment] || SEGMENTS['indie-hacker'];
-  const base = seg.buyBase;
-  const skeptic = b.skepticism === 'high' ? 0.55 : b.skepticism === 'medium' ? 0.8 : 1.1;
-  const price = b.priceSensitivity === 'high' ? 0.8 : b.priceSensitivity === 'medium' ? 1 : 1.15;
-  const buy = r() < base * skeptic * price;
-  const tag = buy && r() < 0.45 ? 'none' : pickAt(seg.objections, r);
-  const band = { '$0-10': [1, 12], '$10-50': [8, 60], '$50-200': [25, 190], '$200+': [80, 400] }[b.budget] || [5, 50];
-  const wtp = buy ? Math.round(band[0] + r() * (band[1] - band[0]) * price) : r() < 0.3 ? Math.round(1 + r() * 10) : 0;
-  return {
-    ...b,
-    reaction: buy ? pickAt(DEMO_POS, r) : pickAt(DEMO_NEG, r),
-    objection: tag === 'none' ? '' : pickAt(DEMO_OBJECTIONS[tag] || ['not for me'], r),
-    tag,
-    wtp: Math.min(500, wtp),
-    buy,
-    model: 'offline-sim',
-  };
+function runParams(body) {
+  const preset = PRESETS[body.preset] ? body.preset : 'global';
+  const count = clampInt(body.buyers ?? DEFAULT_BUYERS, 10, 2000, DEFAULT_BUYERS);
+  const seed = Number.isFinite(Number(body.seed)) && body.seed > 0 ? Math.floor(Number(body.seed)) : Date.now() % 2 ** 31;
+  return { preset, count, seed };
 }
 
-function pickAt(arr, r) {
-  return arr[Math.floor(r() * arr.length) % arr.length];
+// POST /api/chunk — one slice of the swarm, streamed as NDJSON (used by the browser).
+async function handleChunk(req, res) {
+  const body = await readJson(req);
+  const { preset, count, seed } = runParams(body);
+  const pitch = String(body.pitch || '').trim().slice(0, 4000);
+  if (pitch.length < 20) {
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'pitch too short' }));
+    return;
+  }
+  // buyers only need the core value prop; keeps 1000 calls inside token-rate limits
+  const buyerPitch = pitch.slice(0, 800);
+  const chunkSize = clampInt(body.chunkSize, 1, 200, 40);
+  const chunkIndex = clampInt(body.chunkIndex, 0, 500, 0);
+  const buyers = makeBuyers({ count, preset, seed }).slice(chunkIndex * chunkSize, chunkIndex * chunkSize + chunkSize);
+
+  res.writeHead(200, {
+    'content-type': 'application/x-ndjson; charset=utf-8',
+    'cache-control': 'no-cache, no-transform',
+    'x-accel-buffering': 'no',
+  });
+  const send = (obj) => res.write(JSON.stringify(obj) + '\n');
+  const m = mode();
+  send({ type: 'meta', mode: m, model: m === 'live' ? config().model : 'offline-sim', chunkIndex, chunkSize: buyers.length });
+
+  try {
+    if (m === 'demo') {
+      const r = demoRng(seed + chunkIndex);
+      for (const b of buyers) send({ type: 'buyer', ...demoBuyer(b, r) });
+    } else {
+      const signal = AbortSignal.any([reqAbortSignal(req), AbortSignal.timeout(5 * 60 * 1000)]);
+      await pool(
+        buyers,
+        Math.min(config().concurrency, buyers.length || 1),
+        async (b) => ({
+          ...(await askBuyer({ pitch: buyerPitch, persona: personaText(b), signal })),
+          segmentName: b.segmentName,
+          countryName: b.countryName,
+          flag: b.flag,
+        }),
+        (b, idx, r) => {
+          if (r.ok) send({ type: 'buyer', i: b.i, ...r.value });
+          else send({ type: 'fail', i: b.i, error: r.error });
+        },
+      );
+    }
+    send({ type: 'chunkdone', chunkIndex });
+  } catch (e) {
+    send({ type: 'error', msg: e?.message || 'chunk failed' });
+  } finally {
+    res.end();
+  }
 }
 
-// ---------------------------------------------------------------------------
-
+// POST /api/run — whole swarm in one stream (curl / single-request hosts).
 async function handleRun(req, res) {
   let body;
   try {
@@ -147,12 +167,9 @@ async function handleRun(req, res) {
     res.end(JSON.stringify({ error: e.message }));
     return;
   }
-
-  const preset = PRESETS[body.preset] ? body.preset : 'global';
-  const count = clampInt(body.buyers ?? DEFAULT_BUYERS, 10, 2000, DEFAULT_BUYERS);
-  const seed = Number.isFinite(Number(body.seed)) && body.seed > 0 ? Math.floor(Number(body.seed)) : (Date.now() % 2 ** 31);
+  const { preset, count, seed } = runParams(body);
   const url = String(body.url || '').trim();
-  const pitchIn = String(body.pitch || '').trim().slice(0, 6000);
+  let pitch = String(body.pitch || '').trim().slice(0, 6000);
 
   res.writeHead(200, {
     'content-type': 'application/x-ndjson; charset=utf-8',
@@ -164,7 +181,6 @@ async function handleRun(req, res) {
   req.on('close', () => { closed.value = true; });
 
   try {
-    let pitch = pitchIn;
     if (url) {
       send({ type: 'status', msg: `Fetching ${url} …` });
       try {
@@ -181,13 +197,12 @@ async function handleRun(req, res) {
     }
     pitch = pitch.slice(0, 4000);
 
-    const mode = process.env.DEMO === '1' || !hasKey() ? 'demo' : 'live';
+    const m = mode();
     const buyers = makeBuyers({ count, preset, seed });
-    send({ type: 'run', total: count, seed, preset, mode, model: mode === 'live' ? config().model : 'offline-sim' });
+    send({ type: 'run', total: count, seed, preset, mode: m, model: m === 'live' ? config().model : 'offline-sim' });
 
     const results = new Array(count);
     let done = 0;
-
     const onDone = (buyer, idx, r) => {
       done++;
       results[idx] = r;
@@ -195,8 +210,8 @@ async function handleRun(req, res) {
       else if (done % 50 === 0) send({ type: 'progress', done });
     };
 
-    if (mode === 'demo') {
-      const r = rng(seed ^ 0x9e3779b9);
+    if (m === 'demo') {
+      const r = demoRng(seed);
       // paced so the counter visibly climbs (~12s for 1000) — good for the demo video
       await pool(buyers, Math.min(24, Math.max(6, Math.ceil(count / 40))), async (b) => {
         await new Promise((resolve) => setTimeout(resolve, 80 + Math.floor(r() * 380)));
@@ -222,19 +237,52 @@ async function handleRun(req, res) {
     send({ type: 'stats', stats });
 
     let verdict = fallbackVerdict(stats);
-    if (mode === 'live' && stats.total > 0) {
+    if (m === 'live' && stats.total > 0) {
       try {
         const v = await verdictLine({ stats });
         if (v) verdict = v;
       } catch { /* keep fallback */ }
     }
     send({ type: 'verdict', verdict });
-    send({ type: 'done', shareText: shareText({ pitch, stats, verdict, seed, mode }) });
+    send({ type: 'done', shareText: shareText({ pitch, stats, verdict, seed, mode: m }) });
   } catch (e) {
     if (!closed.value) send({ type: 'error', msg: e?.message || 'Run failed' });
   } finally {
     res.end();
   }
+}
+
+// POST /api/pitch — landing page URL → clean pitch text.
+async function handlePitch(req, res) {
+  const body = await readJson(req);
+  try {
+    const pitch = await fetchPitch(String(body.url || '').trim());
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ pitch }));
+  } catch (e) {
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+  }
+}
+
+// POST /api/verdict — aggregate stats → one verdict line.
+async function handleVerdict(req, res) {
+  const body = await readJson(req);
+  const stats = body.stats;
+  if (!stats || !stats.total) {
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'no stats' }));
+    return;
+  }
+  let verdict = fallbackVerdict(stats);
+  if (mode() === 'live') {
+    try {
+      const v = await verdictLine({ stats });
+      if (v) verdict = v;
+    } catch { /* fallback */ }
+  }
+  res.writeHead(200, { 'content-type': 'application/json' });
+  res.end(JSON.stringify({ verdict }));
 }
 
 function reqAbortSignal(req) {
@@ -245,20 +293,40 @@ function reqAbortSignal(req) {
 
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
-  if (req.method === 'POST' && u.pathname === '/api/run') return handleRun(req, res);
-  if (req.method === 'GET' && u.pathname === '/api/health') {
-    const c = config();
-    res.writeHead(200, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ ok: true, mode: process.env.DEMO === '1' || !hasKey() ? 'demo' : 'live', model: c.model, buyers: DEFAULT_BUYERS, concurrency: c.concurrency }));
-    return;
+  try {
+    if (req.method === 'POST' && u.pathname === '/api/run') return await handleRun(req, res);
+    if (req.method === 'POST' && u.pathname === '/api/chunk') return await handleChunk(req, res);
+    if (req.method === 'POST' && u.pathname === '/api/pitch') return await handlePitch(req, res);
+    if (req.method === 'POST' && u.pathname === '/api/verdict') return await handleVerdict(req, res);
+    if (req.method === 'GET' && u.pathname === '/api/health') {
+      const c = config();
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        ok: true,
+        mode: mode(),
+        model: c.model,
+        buyers: DEFAULT_BUYERS,
+        concurrency: c.concurrency,
+        chunkSize: 40,
+        chunkParallel: clampInt(process.env.CHUNK_PARALLEL, 1, 32, 8),
+        presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label })),
+      }));
+      return;
+    }
+    if (req.method === 'GET') return await serveStatic(req, res, decodeURIComponent(u.pathname));
+    res.writeHead(405).end();
+  } catch (e) {
+    if (!res.headersSent) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: e?.message || 'bad request' }));
+    } else {
+      res.end();
+    }
   }
-  if (req.method === 'GET') return serveStatic(req, res, decodeURIComponent(u.pathname));
-  res.writeHead(405).end();
 });
 
 server.listen(PORT, () => {
   const c = config();
-  const mode = process.env.DEMO === '1' || !hasKey() ? 'DEMO (offline sim)' : 'LIVE (Fireworks + Nexus Auto)';
   console.log(`1000 Customers Before You Ship → http://localhost:${PORT}`);
-  console.log(`mode: ${mode} · model: ${c.model} · buyers: ${DEFAULT_BUYERS} · concurrency: ${c.concurrency}`);
+  console.log(`mode: ${mode() === 'live' ? 'LIVE (Fireworks + Nexus Auto)' : 'DEMO (offline sim)'} · model: ${c.model} · buyers: ${DEFAULT_BUYERS} · concurrency: ${c.concurrency}`);
 });
