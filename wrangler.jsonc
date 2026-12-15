@@ -10,8 +10,7 @@
   "vars": {
     "NEXUS_MODEL": "auto",
     "FIREWORKS_BASE_URL": "https://api.fireworks.ai/inference/v1"
-  },
-  "observability": {
-    "enabled": true
   }
+  // Workers Logs (observability) deliberately off: no log ingestion on the account.
+  // To watch a run live, use `npx wrangler tail` (not stored, not metered).
 }

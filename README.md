@@ -122,6 +122,10 @@ npm run deploy         # builds public/lib + wrangler deploy
 ```
 
 `wrangler.jsonc` binds `public/` as static assets and runs `src/worker.js` for `/api/*`.
+Workers Logs is left **off** on purpose (no log ingestion on the account); watch a run with
+`npx wrangler tail` instead. The Worker uses no R2, D1, KV, Queues or Durable Objects, so the
+only Cloudflare usage a run creates is ~26 Worker invocations, well inside the Free plan's
+100,000/day (over that the plan caps, it does not bill).
 No database, no KV, no queues. Free plan works: each batch is 8 subrequests, well under the
 50-subrequest limit.
 
