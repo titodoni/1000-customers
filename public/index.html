@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>1000 Customers Before You Ship: demand read before you build</title>
   <meta name="description" content="Paste a pitch or landing page. 1,000 simulated buyers react in parallel and you get a demand read: how many would sign up, what they would pay, and what blocks the rest." />
-  <meta name="theme-color" content="#000000" />
+  <meta name="theme-color" content="#f4f2ec" />
   <meta property="og:type" content="website" />
   <meta property="og:title" content="1000 Customers Before You Ship" />
   <meta property="og:description" content="Paste a pitch. 1,000 simulated buyers tell you if it would sell — in about a minute." />
@@ -20,7 +20,7 @@
   <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
@@ -41,16 +41,15 @@
     <!-- ── SETUP ─────────────────────────────────────────────────────── -->
     <div class="titlerow">
       <div class="titletext">
-        <p class="eyebrow">Simulated buyer panel · Nexus Auto</p>
         <h1 id="pageTitle">Demand read</h1>
         <p class="lede" id="setupHead">
-          Paste a pitch or a landing page. <strong>1,000 simulated buyers</strong> — a panel built from your
-          pitch, or for any audience you name — react to it in parallel, and you get how many would sign up
+          Paste a pitch or a landing page. <strong>1,000 simulated buyers</strong>, a panel built from your
+          pitch or for any audience you name, react to it in parallel. You get how many would sign up
           today, what they would pay, and what stops the rest, before you build the thing.
         </p>
         <p class="lede" id="runHead" hidden></p>
         <div id="reportHead" hidden>
-          <p class="verdict" id="verdict">—</p>
+          <p class="verdict" id="verdict">…</p>
           <p class="run-meta" id="runMeta"></p>
           <p class="run-pitch" id="runPitch"></p>
           <details class="nexus" id="nexusDetails" hidden>
@@ -93,7 +92,7 @@
               <button type="button" class="ghost" id="refineBtn">Refine with AI</button>
               <button type="button" class="ghost" id="undoRefineBtn" hidden>Undo</button>
             </div>
-            <p class="cap">Name, who it is for, what it does, and the price if you have one. Rough notes are fine — <strong>Refine with AI</strong> turns them into a precise pitch in the same language. 2–4 sentences is plenty; longer pitches do not score better.</p>
+            <p class="cap">Name, who it is for, what it does, and the price if you have one. Rough notes are fine. <strong>Refine with AI</strong> turns them into a precise pitch in the same language. 2-4 sentences is plenty; longer pitches do not score better.</p>
           </div>
 
           <div id="tabUrl" hidden>
@@ -109,7 +108,7 @@
               <button type="button" class="ghost" id="suggestBtn">Suggest audiences</button>
             </div>
             <div id="audienceSuggestions" class="suggestions" hidden role="group" aria-label="Suggested audiences from your pitch"></div>
-            <p class="cap" id="audienceCap">Empty: one model call infers the audience from your pitch and builds a panel of 6–8 sub-segments with stated budgets in their currency. Type an audience or pick a suggestion to override. Willingness to pay is always reported in USD/month.</p>
+            <p class="cap" id="audienceCap">Empty: one model call infers the audience from your pitch and builds a panel of 6-8 sub-segments with stated budgets in their currency. Type an audience or pick a suggestion to override. Willingness to pay is always reported in USD/month.</p>
           </div>
 
           <div class="fieldrow single">
@@ -151,8 +150,8 @@
           </dl>
           <p class="note">
             This is a simulated panel, not real customers. Each buyer is one deterministic persona (segment,
-            country, age, role, budget, skepticism) answered by one fast open-weight model call. The same seed
-            rebuilds the same 1,000 people, so a result can be re-run and argued about.
+            country, age, role, budget, skepticism) answered by one fast open-weight model call through Nexus Auto.
+            The same seed rebuilds the same 1,000 people, so a result can be re-run and argued about.
           </p>
         </aside>
       </div>
@@ -168,17 +167,17 @@
         </div>
         <div class="kpi">
           <span class="k-label">Would sign up so far</span>
-          <span class="k-value" id="liveConv">–</span>
+          <span class="k-value" id="liveConv">-</span>
           <span class="k-sub">of buyers answered</span>
         </div>
         <div class="kpi">
           <span class="k-label">Median would pay</span>
-          <span class="k-value" id="liveWtp">–</span>
+          <span class="k-value" id="liveWtp">-</span>
           <span class="k-sub">per month, above zero</span>
         </div>
         <div class="kpi">
           <span class="k-label">Throughput</span>
-          <span class="k-value" id="liveRate">–</span>
+          <span class="k-value" id="liveRate">-</span>
           <span class="k-sub">buyers per second</span>
         </div>
       </div>
@@ -265,7 +264,7 @@
   </main>
 
   <footer class="wrap foot">
-    <span>A simulated panel, not real customers · open-weight inference on Nexus Auto · MIT licensed</span>
+    <span>A simulated panel, not real customers. Open-weight inference on Nexus Auto. MIT licensed.</span>
     <span id="footRun"></span>
   </footer>
 

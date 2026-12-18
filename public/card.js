@@ -8,22 +8,22 @@ function renderCard(stats, shareText, mode, meta = {}, target = null) {
   c.width = W; c.height = H;
   const g = c.getContext('2d');
 
-  const INK = '#ffffff', MUTED = '#b4b4b4', FAINT = '#949494';
-  const SURFACE = '#111111', RULE = '#202020', ACCENT = '#ff6b2c';
-  const sans = 'Inter, system-ui, "Segoe UI", Roboto, sans-serif';
+  const INK = '#1b1a17', MUTED = '#5b574e', FAINT = '#6f6a5f';
+  const SURFACE = '#fdfcfa', RULE = '#e0dcd2', ACCENT = '#c8450e', PAPER = '#f4f2ec', ON_ACCENT = '#ffffff';
+  const sans = 'Onest, "Segoe UI", sans-serif';
 
-  g.fillStyle = '#000000';
+  g.fillStyle = PAPER;
   g.fillRect(0, 0, W, H);
 
   // header
   g.fillStyle = ACCENT;
   roundRect(g, 48, 44, 34, 34, 9);
   g.fill();
-  g.fillStyle = '#000000';
-  g.font = `600 17px ${sans}`;
+  g.fillStyle = ON_ACCENT;
+  g.font = `700 17px ${sans}`;
   g.fillText('1k', 57, 67);
   g.fillStyle = INK;
-  g.font = `600 24px ${sans}`;
+  g.font = `700 24px ${sans}`;
   g.fillText('1000 Customers Before You Ship', 94, 69);
   g.fillStyle = FAINT;
   g.font = `400 15px ${sans}`;
@@ -84,9 +84,9 @@ function renderCard(stats, shareText, mode, meta = {}, target = null) {
   g.fillStyle = FAINT;
   g.font = `400 15px ${sans}`;
   const total = stats.total || 1000;
-  const seedPart = meta.seed != null ? ` · seed ${meta.seed}` : '';
+  const seedPart = meta.seed != null ? `, seed ${meta.seed}` : '';
   g.fillText(
-    fit(g, `A simulated panel, not real customers · ${total} buyers${meta.stopped ? ' (stopped early)' : ''}${seedPart} · demand read in about a minute`, W - 96 - 280),
+    fit(g, `A simulated panel, not real customers. ${total} buyers${meta.stopped ? ' (stopped early)' : ''}${seedPart}, demand read in about a minute`, W - 96 - 280),
     48, H - 40,
   );
   g.textAlign = 'right';

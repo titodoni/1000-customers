@@ -126,7 +126,7 @@ $('refineBtn').addEventListener('click', async () => {
   const el = $('pitch');
   const text = el.value.trim();
   if (text.length < 8) {
-    toast('Write a few words about the product first — rough notes are fine');
+    toast('Write a few words about the product first. Rough notes are fine.');
     el.focus();
     return;
   }
@@ -144,7 +144,7 @@ $('refineBtn').addEventListener('click', async () => {
     state.pitchBeforeRefine = text;
     el.value = j.pitch;
     $('undoRefineBtn').hidden = false;
-    toast('Pitch refined — edit anything that is off');
+    toast('Pitch refined. Edit anything that is off.');
     el.focus();
   } catch (e) {
     toast(e?.message || 'Could not refine the pitch');
@@ -207,7 +207,7 @@ $('suggestBtn').addEventListener('click', async () => {
   btn.textContent = 'Suggesting…';
   try {
     const pitch = await pitchForSuggest();
-    if (pitch.length < 20) throw new Error('Write your pitch first — audience suggestions come from it');
+    if (pitch.length < 20) throw new Error('Write your pitch first. Audience suggestions come from it.');
     const r = await fetch('/api/audiences', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -262,7 +262,7 @@ $('compareBtn').addEventListener('click', () => {
   // auto-panel run: prefill the inferred audience so variant B gets the identical panel + personas
   audienceEl.value = state.panelInfo && !state.panelInfo.fallback && state.panelInfo.audience ? state.panelInfo.audience : '';
   showView('setup');
-  $('setupHint').textContent = `Variant B: same ${state.total.toLocaleString()} personas (seed ${state.seed}). Change one thing — price, headline, offer — then run again.`;
+  $('setupHint').textContent = `Variant B: same ${state.total.toLocaleString()} personas (seed ${state.seed}). Change one thing (price, headline, offer), then run again.`;
   $('setupHint').style.color = '';
   $('setupHint').removeAttribute('role');
   $('startBtn').disabled = false;
@@ -407,7 +407,7 @@ $('cardShare').addEventListener('click', async () => {
     if (e && e.name === 'AbortError') return;
   }
   downloadCard(cardCanvasEl);
-  toast('Image sharing is not supported here — PNG downloaded instead');
+  toast('Image sharing is not supported here. PNG downloaded instead.');
 });
 $('cardClose').addEventListener('click', closeCardModal);
 $('cardModal').addEventListener('click', (e) => {
@@ -537,7 +537,7 @@ async function start() {
     }
     if (!pitch || pitch.length < 20) throw new Error('The pitch is too short to judge. Give it 20 characters or more.');
     state.fullPitch = pitch;
-    if (pitch.length > 800) toast('Long pitch — buyers judge the first 800 characters.');
+    if (pitch.length > 800) toast('Long pitch: buyers judge the first 800 characters.');
 
     // Panel: one call before the swarm.
     // - audience typed/picked → custom panel for that audience
@@ -561,7 +561,7 @@ async function start() {
       $('feed').replaceChildren(emptyLine('Waiting for the first buyers to answer…'));
     };
     if (audience) {
-      $('feed').replaceChildren(emptyLine(`Building a custom panel for “${audience}” — one model call.`));
+      $('feed').replaceChildren(emptyLine(`Building a custom panel for “${audience}” (one model call).`));
       waitHead(`Building a panel for “${audience}” (usually 5–20s, up to 45s)`);
       try {
         const pr = await fetch('/api/panel', {
@@ -577,15 +577,15 @@ async function start() {
           state.panelInfo = { audience: pj.audience || audience, segments: pj.panel.segments.length, fallback: false, note: pj.note };
           $('feed').replaceChildren(emptyLine(`Panel ready: ${state.panelInfo.segments} sub-segments of “${state.panelInfo.audience}”.`));
         } else {
-          applyFallback(pj, `Could not build a panel for “${audience}” — using a general consumer panel instead.`);
+          applyFallback(pj, `Could not build a panel for “${audience}”. Using a general consumer panel instead.`);
         }
       } catch (e) {
         stopWait();
         if (state.stopped) throw e;
-        applyFallback(null, `Could not build a panel for “${audience}” — using a general consumer panel instead.`);
+        applyFallback(null, `Could not build a panel for “${audience}”. Using a general consumer panel instead.`);
       }
     } else if (!state.presetOverride) {
-      $('feed').replaceChildren(emptyLine('Building a panel from your pitch — one model call.'));
+      $('feed').replaceChildren(emptyLine('Building a panel from your pitch (one model call).'));
       waitHead('Building a panel from your pitch (usually 5–20s, up to 45s)');
       try {
         const pr = await fetch('/api/panel', {
@@ -610,13 +610,13 @@ async function start() {
           );
         } else {
           useAuto = true;
-          applyFallback(pj, 'Could not build a panel from your pitch — using a general consumer panel instead.');
+          applyFallback(pj, 'Could not build a panel from your pitch. Using a general consumer panel instead.');
         }
       } catch (e) {
         stopWait();
         if (state.stopped) throw e;
         useAuto = true;
-        applyFallback(null, 'Could not build a panel from your pitch — using a general consumer panel instead.');
+        applyFallback(null, 'Could not build a panel from your pitch. Using a general consumer panel instead.');
       }
     }
     stopWait();
@@ -662,7 +662,7 @@ async function start() {
               state.panelFallbackShown = true;
               if (!state.panelInfo || !state.panelInfo.fallback) {
                 state.panelInfo = ev.panel;
-                toast(ev.panel.note || 'Custom panel unavailable — using a general consumer panel instead.');
+                toast(ev.panel.note || 'Custom panel unavailable. Using a general consumer panel instead.');
               }
             } else if (ev.panel && !state.panelInfo) {
               state.panelInfo = ev.panel;
@@ -745,7 +745,7 @@ async function start() {
     if (state.comparePending && state.compareA) {
       const a = state.compareA.stats;
       const d = stats.conversionPct - a.conversionPct;
-      share += `\nVariant B vs A (same seed ${seed}): sign-up ${a.conversionPct}% → ${stats.conversionPct}% (${d >= 0 ? '+' : '−'}${Math.abs(d)}pt) · median $${a.price.median} → $${stats.price.median} USD/mo`;
+      share += `\nVariant B vs A (same seed ${seed}): sign-up ${a.conversionPct}% to ${stats.conversionPct}% (${d >= 0 ? '+' : '-'}${Math.abs(d)}pt), median $${a.price.median} to $${stats.price.median} USD/mo`;
     }
     state.shareText = share + `\nRe-run: ${location.origin}/?${rerun}`;
     finish(pitch);
@@ -812,7 +812,7 @@ function addFeedItem(feed, ev) {
   if (placeholder) placeholder.remove();
   const el = document.createElement('div');
   el.className = 'fitem';
-  const who = [ev.segmentName || 'Buyer', ev.age ? `${ev.age}` : '', ev.countryName || ''].filter(Boolean).join(' · ');
+  const who = [ev.segmentName || 'Buyer', ev.age ? `${ev.age}` : '', ev.countryName || ''].filter(Boolean).join(', ');
   el.innerHTML = `
     <p class="txt">${esc(ev.reaction || '')}</p>
     <div class="fmeta">
@@ -831,13 +831,13 @@ function finish() {
   showView('report');
   renderReport(state.results, state.verdict);
   const secs = Math.round(state.durationMs / 1000);
-  $('footRun').textContent = `${state.total.toLocaleString()} buyers · ${secs}s · seed ${state.seed}`;
+  $('footRun').textContent = `${state.total.toLocaleString()} buyers, ${secs}s, seed ${state.seed}`;
 }
 
 
 
 function renderReport(s, verdict) {
-  $('verdict').textContent = verdict || '—';
+  $('verdict').textContent = verdict || '–';
 
   const best = s.bySegment.find((x) => x.n >= 5) || s.bySegment[0];
   const paid = s.total - Math.round((s.payingPct / 100) * s.total);
@@ -846,7 +846,7 @@ function renderReport(s, verdict) {
       ? `Nexus Auto: ${state.modelMix
           .slice(0, 3)
           .map(([m, n]) => `${m} ×${n}`)
-          .join(' · ')}${state.modelMix.length > 3 ? ` +${state.modelMix.length - 3} more` : ''}`
+          .join(', ')}${state.modelMix.length > 3 ? ` +${state.modelMix.length - 3} more` : ''}`
       : '';
   const meta = [
     `${s.total.toLocaleString()} simulated buyers answered${state.stopped ? ' (run stopped early)' : ''}`,
@@ -862,10 +862,10 @@ function renderReport(s, verdict) {
     `${Math.round(state.durationMs / 1000)}s`,
     `seed ${state.seed}`,
     state.mode === 'live'
-      ? `${state.model === 'auto' ? 'Nexus Auto' : state.model} · live inference · simulated panel`
-      : 'offline demo · simulated panel',
+      ? `${state.model === 'auto' ? 'Nexus Auto' : state.model}, live inference, simulated panel`
+      : 'offline demo, simulated panel',
   ].filter(Boolean);
-  $('runMeta').textContent = meta.join(' · ');
+  $('runMeta').textContent = meta.join(', ');
   $('runPitch').textContent = state.pitch ? `Tested: ${state.pitch}` : '';
 
   // Nexus routing detail: collapsed by default so the report stays clean;
@@ -875,17 +875,17 @@ function renderReport(s, verdict) {
     const routed = s.total + 1 + (state.panelInfo && !state.panelInfo.fallback ? 1 : 0);
     const mixRows = state.modelMix
       .map(([m, n]) => `${m} ×${n} (${Math.round((n / s.total) * 100)}%)`)
-      .join(' · ');
+      .join(', ');
     $('nexusBody').textContent =
-      `${routed} calls routed via Nexus Auto (model: "auto") — ${s.total} buyer reactions · 1 verdict` +
-      `${state.panelInfo && !state.panelInfo.fallback ? ' · 1 audience panel' : ''}. ` +
+      `${routed} calls routed via Nexus Auto (model: "auto"): ${s.total} buyer reactions, 1 verdict` +
+      `${state.panelInfo && !state.panelInfo.fallback ? ', 1 audience panel' : ''}. ` +
       `Models that answered: ${mixRows}. ` +
       `Each buyer is one stateless JSON completion (reasoning_effort: none). ` +
       `The seed fixes the ${state.total.toLocaleString()} personas, not the answers.`;
     nd.hidden = false;
   } else if (state.mode === 'demo') {
     $('nexusBody').textContent =
-      'Offline demo mode — no model calls were made. Answers are deterministic simulated reactions; ' +
+      'Offline demo mode: no model calls were made. Answers are deterministic simulated reactions; ' +
       'the persona generator, aggregation and UI are the same code as live mode.';
     nd.hidden = false;
   } else {
@@ -898,7 +898,7 @@ function renderReport(s, verdict) {
     kpi('Median would pay', `$${s.price.median}`, 'middle of the buyers who named a price', false, ' USD/mo'),
     kpi('Price sweet spot', `$${s.price.sweetSpot}`, 'the median, rounded to a listable price', false, ' USD/mo'),
     kpi('Would pay nothing', `${100 - s.payingPct}%`, `${paid.toLocaleString()} buyers named no price`, false),
-    kpi('Best segment', best ? best.label : '—', best ? `${best.pct}% would sign up · ${best.n} buyers` : 'no segment data', false, '', true),
+    kpi('Best segment', best ? best.label : '–', best ? `${best.pct}% would sign up, ${best.n} buyers` : 'no segment data', false, '', true),
   );
 
   renderBreakdown(s);
@@ -966,8 +966,8 @@ function renderCompare() {
     },
     {
       label: 'Best segment',
-      a: aBest ? `${aBest.label} (${aBest.pct}%)` : '—',
-      b: bBest ? `${bBest.label} (${bBest.pct}%)` : '—',
+      a: aBest ? `${aBest.label} (${aBest.pct}%)` : '–',
+      b: bBest ? `${bBest.label} (${bBest.pct}%)` : '–',
       delta: aBest && bBest && aBest.label === bBest.label ? 'same' : 'changed',
       good: null,
     },
@@ -977,7 +977,7 @@ function renderCompare() {
       <h2>Variant B vs A — same ${b.total.toLocaleString()} personas, seed ${state.seed}</h2>
       <button type="button" class="more" id="compareClear">Clear comparison</button>
     </div>
-    <p class="cap">A: ${esc(a.pitch || '—')} → B: ${esc(state.pitch || '—')}</p>
+    <p class="cap">A: ${esc(a.pitch || '–')}<br>B: ${esc(state.pitch || '–')}</p>
     <div class="compare-grid">
       ${rows
         .map(
