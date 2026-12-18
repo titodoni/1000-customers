@@ -47,9 +47,14 @@ test('validatePanel rejects garbage and malformed panels', () => {
   // too few valid segments
   const tooFew = { segments: HOUSEWIVES_JSON_SEGMENTS().slice(0, 5), countries: { ID: 100 } };
   assert.equal(validatePanel(tooFew, 'x'), null);
-  // no valid countries
-  const badCountries = { segments: HOUSEWIVES_JSON_SEGMENTS(), countries: { XX: 100 } };
+  // no valid countries (not ISO-2 codes)
+  const badCountries = { segments: HOUSEWIVES_JSON_SEGMENTS(), countries: { Narnia: 100, '123': 50 } };
   assert.equal(validatePanel(badCountries, 'x'), null);
+  // any real ISO-2 code is accepted, even outside the 21 built-in countries
+  const kenya = validatePanel({ segments: HOUSEWIVES_JSON_SEGMENTS(), countries: { KE: 80, TZ: 20 } }, 'farmers in Kenya');
+  assert.ok(kenya);
+  assert.deepEqual(Object.keys(kenya.countries).sort(), ['KE', 'TZ']);
+  assert.equal(kenya.countries.KE, 80);
   // segments missing required fields are dropped
   const holes = {
     segments: [

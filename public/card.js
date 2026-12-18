@@ -2,7 +2,7 @@
 // Shareable 1200x630 result card, rendered client-side on canvas.
 // Same look as the screen: flat black ground, elevation by lightness, one orange data hue.
 
-function renderCard(stats, shareText, mode) {
+function renderCard(stats, shareText, mode, meta = {}) {
   const W = 1200, H = 630;
   const c = document.createElement('canvas');
   c.width = W; c.height = H;
@@ -32,23 +32,32 @@ function renderCard(stats, shareText, mode) {
     94, 92,
   );
 
+  // pitch line (what was tested) — the card is useless without it when reposted
+  const lines = shareText.split('\n');
+  const verdict = (lines.find((l) => l.startsWith('Verdict:')) || '').replace('Verdict: ', '');
+  const pitch = (lines.find((l) => l.startsWith('Pitch:')) || '').replace('Pitch: ', '') || meta.pitch || '';
+  if (pitch) {
+    g.fillStyle = MUTED;
+    g.font = `400 17px ${sans}`;
+    g.fillText(fit(g, `Tested: ${pitch}`, W - 96), 48, 128);
+  }
+
   // verdict
-  const verdict = (shareText.split('\n').find((l) => l.startsWith('Verdict:')) || '').replace('Verdict: ', '');
   g.fillStyle = INK;
   g.font = `600 34px ${sans}`;
-  wrap(g, verdict || '—', 48, 168, W - 96, 44, 3);
+  wrap(g, verdict || '—', 48, 180, W - 96, 44, 3);
 
   // stat strip: one container split by rules
   const topObj = stats.objections[0];
   const best = stats.bySegment.find((s) => s.n >= 5) || stats.bySegment[0];
   const cells = [
-    { label: 'Would buy', value: `${stats.conversionPct}%`, sub: `${stats.buys} of ${stats.total} buyers` },
-    { label: 'Median would pay', value: `$${stats.price.median}/mo`, sub: `${stats.payingPct}% named a price` },
-    { label: 'Price sweet spot', value: `$${stats.price.sweetSpot}/mo`, sub: 'median, rounded' },
+    { label: 'Would sign up', value: `${stats.conversionPct}%`, sub: `${stats.buys} of ${stats.total} buyers` },
+    { label: 'Median would pay', value: `$${stats.price.median} USD/mo`, sub: `${stats.payingPct}% named a price` },
+    { label: 'Price sweet spot', value: `$${stats.price.sweetSpot} USD/mo`, sub: 'median, rounded' },
     { label: 'Top objection', value: topObj ? topObj.label : 'None', sub: topObj ? `${topObj.count} buyers` : '' },
-    { label: 'Best segment', value: best ? best.label : '—', sub: best ? `${best.pct}% would buy` : '' },
+    { label: 'Best segment', value: best ? best.label : '—', sub: best ? `${best.pct}% would sign up` : '' },
   ];
-  const x0 = 48, y0 = 330, stripH = 138, cw = (W - 96) / cells.length;
+  const x0 = 48, y0 = 340, stripH = 138, cw = (W - 96) / cells.length;
   g.fillStyle = SURFACE;
   roundRect(g, x0, y0, W - 96, stripH, 18);
   g.fill();
@@ -74,9 +83,14 @@ function renderCard(stats, shareText, mode) {
   g.fillRect(48, H - 74, W - 96, 1);
   g.fillStyle = FAINT;
   g.font = `400 15px ${sans}`;
-  g.fillText('A simulated panel, not real customers · 1000 parallel buyer agents on open-weight inference', 48, H - 40);
+  const total = stats.total || 1000;
+  const seedPart = meta.seed != null ? ` · seed ${meta.seed}` : '';
+  g.fillText(
+    fit(g, `A simulated panel, not real customers · ${total} buyers${meta.stopped ? ' (stopped early)' : ''}${seedPart} · demand read in about a minute`, W - 96 - 280),
+    48, H - 40,
+  );
   g.textAlign = 'right';
-  g.fillText('1000-customers.tito81.workers.dev', W - 48, H - 40);
+  g.fillText(meta.host || location.host || '1000-customers.tito81.workers.dev', W - 48, H - 40);
   g.textAlign = 'left';
 
   c.toBlob((blob) => {

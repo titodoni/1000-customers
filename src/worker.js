@@ -130,10 +130,19 @@ async function handleChunk(req, env) {
   let panelInfo = null;
   const audience = String(body.audience || '').trim().slice(0, AUDIENCE_MAX);
   if (audience) {
-    const generate = mode === 'live' ? panelGenerator((opts) => chat(env, opts)) : null;
-    const out = await panelFor(audience, generate);
-    panel = out.fallback ? null : out.panel;
-    panelInfo = { audience: out.audience, segments: out.panel ? out.panel.segments.length : 0, fallback: out.fallback, note: out.note };
+    if (mode !== 'live') {
+      panelInfo = {
+        audience,
+        segments: 0,
+        fallback: true,
+        demo: true,
+        note: `Offline demo mode — custom panels need a live API key. Using the preset panel instead of “${audience}”.`,
+      };
+    } else {
+      const out = await panelFor(audience, panelGenerator((opts) => chat(env, opts)));
+      panel = out.fallback ? null : out.panel;
+      panelInfo = { audience: out.audience, segments: out.panel ? out.panel.segments.length : 0, fallback: out.fallback, note: out.note };
+    }
   }
   const buyers = makeBuyers({ count, preset, seed, panel }).slice(chunkIndex * chunkSize, chunkIndex * chunkSize + chunkSize);
 
@@ -201,9 +210,18 @@ async function handlePanel(req, env) {
   if (!body || typeof body !== 'object') body = {};
   const audience = String(body.audience || '').trim().slice(0, AUDIENCE_MAX);
   if (audience.length < 2) return json({ error: 'audience too short' }, 400);
-  const generate = modeOf(env) === 'live' ? panelGenerator((opts) => chat(env, opts)) : null;
+  if (modeOf(env) !== 'live') {
+    return json({
+      audience,
+      panel: null,
+      fallback: true,
+      cached: false,
+      demo: true,
+      note: `Offline demo mode — custom panels need a live API key. Using the preset panel instead of “${audience}”.`,
+    });
+  }
   try {
-    return json(await panelFor(audience, generate));
+    return json(await panelFor(audience, panelGenerator((opts) => chat(env, opts))));
   } catch {
     return json({
       audience,

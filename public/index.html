@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>1000 Customers Before You Ship: demand read before you build</title>
-  <meta name="description" content="Paste a pitch or landing page. 1,000 simulated buyers react in parallel and you get a demand read: how many would buy, what they would pay, and what blocks the rest." />
+  <meta name="description" content="Paste a pitch or landing page. 1,000 simulated buyers react in parallel and you get a demand read: how many would sign up, what they would pay, and what blocks the rest." />
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23000'/%3E%3Ctext x='32' y='45' font-size='30' text-anchor='middle' fill='%23ff6b2c' font-family='Inter,system-ui,sans-serif' font-weight='600'%3E1k%3C/text%3E%3C/svg%3E" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,7 +19,7 @@
         <span class="brand-name">1000 Customers<span class="brand-thin">Before You Ship</span></span>
       </a>
       <div class="topbar-right">
-        <span class="mode" id="modeBadge" title="Which inference backend this deployment is using">checking…</span>
+        <span class="mode" id="modeBadge" title="Which mode this deployment runs in: live model calls, or a canned offline demo">checking…</span>
         <a class="ghost link" href="https://github.com/titodoni/1000-customers" target="_blank" rel="noreferrer">Source</a>
       </div>
     </div>
@@ -62,9 +62,9 @@
 
       <div class="setup-grid">
         <form class="panel setup-form" id="setupForm" novalidate>
-          <div class="tabs" role="tablist" aria-label="How to give the pitch">
-            <button type="button" class="tab is-on" role="tab" aria-selected="true" data-tab="pitch">Pitch text</button>
-            <button type="button" class="tab" role="tab" aria-selected="false" data-tab="url">Landing page URL</button>
+          <div class="tabs" role="group" aria-label="How to give the pitch">
+            <button type="button" class="tab is-on" aria-pressed="true" data-tab="pitch">Pitch text</button>
+            <button type="button" class="tab" aria-pressed="false" data-tab="url">Landing page URL</button>
           </div>
 
           <div id="tabPitch">
@@ -82,7 +82,7 @@
           <div class="field audience-field">
             <label class="field-label" for="audience">Who is this for? <span class="label-opt">optional</span></label>
             <input id="audience" type="text" maxlength="120" autocomplete="off" placeholder="e.g. housewives in Indonesia, small cafe owners in Brazil" />
-            <p class="cap" id="audienceCap">Empty: the panel below judges it. Filled in: one model call builds a custom panel of 6–8 sub-segments for that audience, with budgets in their currency.</p>
+            <p class="cap" id="audienceCap">Empty: the panel below judges it. Filled in: one model call builds a custom panel of 6–8 sub-segments for that audience, with stated budgets in their own currency. Willingness to pay is reported in USD/month.</p>
           </div>
 
           <div class="fieldrow">
@@ -107,15 +107,15 @@
           <h2 id="infoTitle">What the five numbers mean</h2>
           <dl class="deflist">
             <div>
-              <dt>Would buy <span class="dt-unit">share of the panel</span></dt>
+              <dt>Would sign up <span class="dt-unit">share of the panel</span></dt>
               <dd>Buyers who said they would sign up or try it <em>today</em>, not “interesting”.</dd>
             </div>
             <div>
-              <dt>Median willingness to pay <span class="dt-unit">$/month</span></dt>
+              <dt>Median would pay <span class="dt-unit">USD/month</span></dt>
               <dd>The middle figure among buyers who named a price above zero. Half would pay more, half less.</dd>
             </div>
             <div>
-              <dt>Price sweet spot <span class="dt-unit">$/month</span></dt>
+              <dt>Price sweet spot <span class="dt-unit">USD/month</span></dt>
               <dd>The median rounded to a price you could actually put on a page.</dd>
             </div>
             <div>
@@ -145,7 +145,7 @@
           <span class="k-sub">of <span id="liveTotal">1,000</span> interviewed</span>
         </div>
         <div class="kpi">
-          <span class="k-label">Would buy so far</span>
+          <span class="k-label">Would sign up so far</span>
           <span class="k-value" id="liveConv">–</span>
           <span class="k-sub">of buyers answered</span>
         </div>
@@ -171,7 +171,8 @@
             <h2>Reactions as they land</h2>
             <span class="panel-meta">newest first</span>
           </div>
-          <div id="feed" class="feed" aria-live="polite"></div>
+          <div id="feed" class="feed"></div>
+          <p id="liveSr" class="sr-only" aria-live="polite"></p>
         </section>
         <section class="panel">
           <div class="panel-head">
@@ -192,11 +193,11 @@
         <section class="panel span7" aria-labelledby="breakTitle">
           <div class="panel-head">
             <h2 id="breakTitle">Where demand is</h2>
-            <div class="tabs small" id="breakTabs" role="tablist" aria-label="Breakdown">
-              <button type="button" class="tab is-on" role="tab" aria-selected="true" data-break="segment">Segments</button>
-              <button type="button" class="tab" role="tab" aria-selected="false" data-break="country">Countries</button>
-              <button type="button" class="tab" role="tab" aria-selected="false" data-break="budget">Stated budget</button>
-              <button type="button" class="tab" role="tab" aria-selected="false" data-break="age">Age</button>
+            <div class="tabs small" id="breakTabs" role="group" aria-label="Breakdown">
+              <button type="button" class="tab is-on" aria-pressed="true" data-break="segment">Segments</button>
+              <button type="button" class="tab" aria-pressed="false" data-break="country">Countries</button>
+              <button type="button" class="tab" aria-pressed="false" data-break="budget">Stated budget</button>
+              <button type="button" class="tab" aria-pressed="false" data-break="age">Age</button>
             </div>
           </div>
           <p class="cap" id="breakCap">Would-buy rate per group, with how many buyers were in it and what they would pay.</p>
@@ -229,9 +230,9 @@
         <section class="panel span5" aria-labelledby="quoteTitle">
           <div class="panel-head">
             <h2 id="quoteTitle">In their words</h2>
-            <div class="tabs small" id="quoteTabs" role="tablist" aria-label="Reaction sample">
-              <button type="button" class="tab is-on" role="tab" aria-selected="true" data-quotes="buy">Would buy</button>
-              <button type="button" class="tab" role="tab" aria-selected="false" data-quotes="pass">Passed</button>
+            <div class="tabs small" id="quoteTabs" role="group" aria-label="Reaction sample">
+              <button type="button" class="tab is-on" aria-pressed="true" data-quotes="buy">Would sign up</button>
+              <button type="button" class="tab" aria-pressed="false" data-quotes="pass">Passed</button>
             </div>
           </div>
           <div class="quotes" id="quotes"></div>

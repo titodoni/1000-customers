@@ -109,6 +109,18 @@ const panelGen = () => (mode() === 'live' ? panelGenerator(chat) : null);
 async function resolvePanel(audience) {
   const trimmed = String(audience || '').trim().slice(0, AUDIENCE_MAX);
   if (!trimmed) return { panel: null, info: null };
+  if (mode() !== 'live') {
+    return {
+      panel: null,
+      info: {
+        audience: trimmed,
+        segments: 0,
+        fallback: true,
+        demo: true,
+        note: `Offline demo mode — custom panels need a live API key. Using the preset panel instead of “${trimmed}”.`,
+      },
+    };
+  }
   const out = await panelFor(trimmed, panelGen());
   return {
     panel: out.fallback ? null : out.panel,
@@ -314,6 +326,19 @@ async function handlePanel(req, res) {
     return;
   }
   res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
+  if (mode() !== 'live') {
+    res.end(
+      JSON.stringify({
+        audience,
+        panel: null,
+        fallback: true,
+        cached: false,
+        demo: true,
+        note: `Offline demo mode — custom panels need a live API key. Using the preset panel instead of “${audience}”.`,
+      }),
+    );
+    return;
+  }
   try {
     const out = await panelFor(audience, panelGen());
     res.end(JSON.stringify(out));

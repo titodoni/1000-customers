@@ -142,7 +142,7 @@ test('fallback verdict grammar: no blind plural +s, no "blocked mainly by too ex
   assert.ok(!v.includes('pms'), `no mangled plural: "${v}"`);
   assert.ok(v.includes('Enterprise PM (40%)'));
   assert.ok(v.includes('setup complexity'), `"${v}" should use the noun phrase, not the tag label`);
-  assert.ok(v.includes('21% would buy'));
+  assert.ok(v.includes('21% would sign up'));
 });
 
 test('fallback verdict survives malformed stats (was: internal TypeError to the client)', () => {
