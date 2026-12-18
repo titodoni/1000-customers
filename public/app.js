@@ -5,14 +5,6 @@
 import { aggregate, fallbackVerdict, shareText } from '/lib/aggregate.js';
 
 const $ = (id) => document.getElementById(id);
-const FALLBACK_PRESETS = [
-  { id: 'auto', label: 'Auto — from your pitch', blurb: 'Built from your pitch: 6–8 sub-segments with local currency and geography.' },
-  { id: 'global', label: 'Global mix', blurb: '10 segments · 21 countries' },
-  { id: 'us-eu', label: 'US + Europe tech', blurb: '7 segments · 9 countries' },
-  { id: 'emerging', label: 'Emerging markets', blurb: '7 segments · 9 countries' },
-  { id: 'indonesia', label: 'Indonesia local', blurb: '7 segments · 4 countries, 88% Indonesia' },
-  { id: 'creators', label: 'Creators + freelancers', blurb: '7 segments · 12 countries' },
-];
 const SAMPLE_PITCH =
   'CollabDeck: a shared whiteboard for remote design teams. Real-time cursors, async video comments, and a version history your PM can actually read. $12/mo per seat, free for 3 boards.';
 
@@ -40,47 +32,13 @@ const state = {
   compareA: null,
   comparePending: false,
   fullPitch: '',
-  lastPreset: 'global',
+  presetOverride: '', // hidden power path: ?preset= deep link / API only; UI has no preset picker
   pitchBeforeRefine: null,
 };
 
 /* ── boot ─────────────────────────────────────────────────────────────── */
 
-const presetSel = $('preset');
 const audienceEl = $('audience');
-let presets = FALLBACK_PRESETS;
-
-function fillPresets(list) {
-  // "auto" (panel built from the pitch) is the default; server presets follow as explicit fallbacks
-  presets = [
-    { id: 'auto', label: 'Auto — from your pitch', blurb: 'Built from your pitch: 6–8 sub-segments with local currency and geography.' },
-    ...list.filter((p) => p.id !== 'auto'),
-  ];
-  presetSel.replaceChildren(
-    ...presets.map((p) => {
-      const o = document.createElement('option');
-      o.value = p.id;
-      o.textContent = p.label;
-      return o;
-    }),
-  );
-  updatePresetCap();
-}
-function updatePresetCap() {
-  const audience = audienceEl.value.trim();
-  if (audience) {
-    $('presetCap').textContent =
-      state.mode === 'demo'
-        ? 'Offline demo: custom panels need a live API key — the preset panel below will be used.'
-        : `Not used — the custom panel for “${audience}” judges this run.`;
-    return;
-  }
-  const p = presets.find((x) => x.id === presetSel.value) || presets[0];
-  $('presetCap').textContent = p && p.blurb ? p.blurb : 'The panel’s segment and country mix.';
-}
-fillPresets(FALLBACK_PRESETS);
-presetSel.addEventListener('change', updatePresetCap);
-audienceEl.addEventListener('input', updatePresetCap);
 
 fetch('/api/health')
   .then((r) => r.json())
@@ -97,8 +55,6 @@ fetch('/api/health')
       h.mode === 'live'
         ? `Buyers are answered by ${h.model && h.model !== 'auto' ? h.model : 'Nexus Auto'} on Fireworks open-weight inference.`
         : 'No API key on this deployment, so buyers come from a deterministic offline simulation.';
-    if (Array.isArray(h.presets) && h.presets.length) fillPresets(h.presets);
-    updatePresetCap();
     if (h.chunkSize) state.chunkSize = h.chunkSize;
     if (h.chunkParallel) state.chunkParallel = h.chunkParallel;
     if (h.buyers) state.total = h.buyers;
@@ -233,7 +189,6 @@ function renderSuggestions(list) {
       b.innerHTML = `<span class="sug-label">${esc(a.label)}</span><span class="sug-aud">${esc(a.audience)}</span>${a.why ? `<span class="sug-why">${esc(a.why)}</span>` : ''}`;
       b.addEventListener('click', () => {
         audienceEl.value = a.audience;
-        updatePresetCap();
         box.querySelectorAll('.sug').forEach((x) => x.classList.remove('is-on'));
         b.classList.add('is-on');
       });
@@ -285,11 +240,10 @@ $('stopBtn').addEventListener('click', () => {
 });
 $('againBtn').addEventListener('click', () => {
   clearCompare();
-  // fresh run starts from the preset default: a stale audience field would otherwise
-  // silently keep judging with the previous custom (local-currency) panel
+  // fresh run: clear the audience override and any hidden preset override → Auto from pitch
   audienceEl.value = '';
   $('audienceSuggestions').hidden = true;
-  updatePresetCap();
+  state.presetOverride = '';
   $('setupHint').textContent = 'Runs in about a minute. No account, nothing stored.';
   $('setupHint').style.color = '';
   $('setupHint').removeAttribute('role');
@@ -304,9 +258,8 @@ $('compareBtn').addEventListener('click', () => {
   state.comparePending = true;
   $('pitch').value = state.fullPitch || state.pitch || '';
   document.querySelector('.tab[data-tab="pitch"]').click();
+  // auto-panel run: prefill the inferred audience so variant B gets the identical panel + personas
   audienceEl.value = state.panelInfo && !state.panelInfo.fallback && state.panelInfo.audience ? state.panelInfo.audience : '';
-  if (state.lastPreset) presetSel.value = state.lastPreset;
-  updatePresetCap();
   showView('setup');
   $('setupHint').textContent = `Variant B: same ${state.total.toLocaleString()} personas (seed ${state.seed}). Change one thing — price, headline, offer — then run again.`;
   $('setupHint').style.color = '';
@@ -318,16 +271,108 @@ function clearCompare() {
   state.comparePending = false;
   $('compareStrip').hidden = true;
 }
-$('copyBtn').addEventListener('click', async () => {
-  if (!state.shareText) return;
+async function copySummary() {
+  if (!state.shareText) return false;
   try {
     await navigator.clipboard.writeText(state.shareText);
-    toast('Summary copied to the clipboard');
+    return true;
   } catch {
-    toast('Copy failed. Select the text instead');
+    return false;
   }
+}
+$('copyBtn').addEventListener('click', async () => {
+  const ok = await copySummary();
+  toast(ok ? 'Summary copied to the clipboard' : 'Copy failed. Select the text instead');
 });
 $('csvBtn').addEventListener('click', exportCsv);
+
+/* ── share ───────────────────────────────────────────────────────────── */
+
+function buildShareCardFile() {
+  if (!state.results) return Promise.resolve(null);
+  const canvas = renderCard(
+    state.results,
+    state.shareText,
+    state.mode,
+    { pitch: state.pitch, seed: state.seed, stopped: state.stopped, host: location.host },
+  );
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => {
+      resolve(blob ? new File([blob], 'demand-card.png', { type: 'image/png' }) : null);
+    }, 'image/png');
+  });
+}
+
+async function shareReport() {
+  if (!state.results || !state.shareText) return;
+  const payload = { title: '1000 Customers Before You Ship', text: state.shareText };
+  if (navigator.share) {
+    try {
+      const file = await buildShareCardFile();
+      if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+        await navigator.share({ ...payload, files: [file] });
+        return;
+      }
+      await navigator.share(payload);
+      return;
+    } catch (e) {
+      if (e && e.name === 'AbortError') return;
+    }
+  }
+  openShareModal();
+}
+
+function openShareModal() {
+  if (!state.shareText) return;
+  const text = state.shareText;
+  const rerunUrl = (text.match(/Re-run: (\S+)/) || [])[1] || `${location.origin}/`;
+  const links = [
+    { label: 'WhatsApp', href: `https://wa.me/?text=${encodeURIComponent(text)}` },
+    {
+      label: 'X',
+      href: `https://twitter.com/intent/tweet?text=${encodeURIComponent(text.slice(0, 250))}&url=${encodeURIComponent(rerunUrl)}`,
+    },
+    {
+      label: 'Telegram',
+      href: `https://t.me/share/url?url=${encodeURIComponent(rerunUrl)}&text=${encodeURIComponent(text)}`,
+    },
+    { label: 'LinkedIn', href: `https://www.linkedin.com/sharing/share-offsite/?url=${encodeURIComponent(rerunUrl)}` },
+    {
+      label: 'Email',
+      href: `mailto:?subject=${encodeURIComponent(`Demand read: ${state.pitch || 'my pitch'}`)}&body=${encodeURIComponent(text)}`,
+    },
+  ];
+  const box = $('shareLinks');
+  box.replaceChildren(
+    ...links.map((l) => {
+      const a = document.createElement('a');
+      a.className = 'share-link';
+      a.href = l.href;
+      a.target = '_blank';
+      a.rel = 'noopener noreferrer';
+      a.textContent = l.label;
+      return a;
+    }),
+  );
+  $('shareModal').hidden = false;
+  $('shareLinks').querySelector('a')?.focus();
+}
+
+function closeShareModal() {
+  $('shareModal').hidden = true;
+  $('shareBtn').focus();
+}
+
+$('shareBtn').addEventListener('click', shareReport);
+$('shareClose').addEventListener('click', closeShareModal);
+$('shareModal').addEventListener('click', (e) => {
+  if (e.target === $('shareModal')) closeShareModal();
+});
+$('shareCopy').addEventListener('click', async () => {
+  const ok = await copySummary();
+  closeShareModal();
+  toast(ok ? 'Summary copied to the clipboard' : 'Copy failed. Select the text instead');
+});
 let cardCanvasEl = null;
 $('cardBtn').addEventListener('click', () => {
   if (!state.results) return;
@@ -344,12 +389,33 @@ $('cardBtn').addEventListener('click', () => {
 $('cardDownload').addEventListener('click', () => {
   if (cardCanvasEl) downloadCard(cardCanvasEl);
 });
+$('cardShare').addEventListener('click', async () => {
+  if (!cardCanvasEl) return;
+  try {
+    const blob = await new Promise((resolve) => cardCanvasEl.toBlob(resolve, 'image/png'));
+    const file = blob ? new File([blob], 'demand-card.png', { type: 'image/png' }) : null;
+    if (navigator.share && file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({ title: '1000 Customers Before You Ship', text: state.shareText || '', files: [file] });
+      return;
+    }
+    if (navigator.share) {
+      await navigator.share({ title: '1000 Customers Before You Ship', text: state.shareText || '' });
+      return;
+    }
+  } catch (e) {
+    if (e && e.name === 'AbortError') return;
+  }
+  downloadCard(cardCanvasEl);
+  toast('Image sharing is not supported here — PNG downloaded instead');
+});
 $('cardClose').addEventListener('click', closeCardModal);
 $('cardModal').addEventListener('click', (e) => {
   if (e.target === $('cardModal')) closeCardModal();
 });
 document.addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && !$('cardModal').hidden) closeCardModal();
+  if (e.key !== 'Escape') return;
+  if (!$('cardModal').hidden) closeCardModal();
+  else if (!$('shareModal').hidden) closeShareModal();
 });
 function closeCardModal() {
   $('cardModal').hidden = true;
@@ -419,8 +485,7 @@ async function start() {
   const chunkSize = state.chunkSize;
   const seed = state.seed ?? Math.floor(Math.random() * 2 ** 31);
   state.seed = seed;
-  const preset = presetSel.value;
-  state.lastPreset = preset;
+  const preset = state.presetOverride || 'global';
   const startedAt = performance.now();
   const modelTally = new Map();
 
@@ -473,9 +538,27 @@ async function start() {
     state.fullPitch = pitch;
     if (pitch.length > 800) toast('Long pitch — buyers judge the first 800 characters.');
 
-    // Audience panel: one call before the swarm. Empty audience + Auto = panel inferred from pitch.
+    // Panel: one call before the swarm.
+    // - audience typed/picked → custom panel for that audience
+    // - empty → auto panel inferred from the pitch (default)
+    // - hidden presetOverride (deep link/API) → preset panel, no call
+    // Any failure/demo falls back to the neutral general-consumer panel, never tech presets.
     let useAudience = '';
     let useAuto = false;
+    let useGeneral = false;
+    const applyFallback = (pj, baseNote) => {
+      state.panelInfo = {
+        auto: useAuto || Boolean(pj && pj.auto),
+        audience: (pj && pj.audience) || 'General consumers',
+        segments: (pj && pj.segments) || 6,
+        fallback: true,
+        general: true,
+        note: (pj && pj.note) || baseNote,
+      };
+      useGeneral = true;
+      toast(state.panelInfo.note);
+      $('feed').replaceChildren(emptyLine('Waiting for the first buyers to answer…'));
+    };
     if (audience) {
       $('feed').replaceChildren(emptyLine(`Building a custom panel for “${audience}” — one model call.`));
       waitHead(`Building a panel for “${audience}” (usually 5–20s, up to 45s)`);
@@ -493,17 +576,14 @@ async function start() {
           state.panelInfo = { audience: pj.audience || audience, segments: pj.panel.segments.length, fallback: false, note: pj.note };
           $('feed').replaceChildren(emptyLine(`Panel ready: ${state.panelInfo.segments} sub-segments of “${state.panelInfo.audience}”.`));
         } else {
-          state.panelInfo = { audience, segments: 0, fallback: true, note: (pj && pj.note) || `Could not build a panel for “${audience}” — the preset panel was used instead.` };
-          toast(state.panelInfo.note);
-          $('feed').replaceChildren(emptyLine('Waiting for the first buyers to answer…'));
+          applyFallback(pj, `Could not build a panel for “${audience}” — using a general consumer panel instead.`);
         }
       } catch (e) {
         stopWait();
         if (state.stopped) throw e;
-        state.panelInfo = { audience, segments: 0, fallback: true, note: `Could not build a panel for “${audience}” — the preset panel was used instead.` };
-        toast(state.panelInfo.note);
+        applyFallback(null, `Could not build a panel for “${audience}” — using a general consumer panel instead.`);
       }
-    } else if (preset === 'auto') {
+    } else if (!state.presetOverride) {
       $('feed').replaceChildren(emptyLine('Building a panel from your pitch — one model call.'));
       waitHead('Building a panel from your pitch (usually 5–20s, up to 45s)');
       try {
@@ -528,21 +608,14 @@ async function start() {
             emptyLine(`Panel ready: ${state.panelInfo.segments} sub-segments of “${state.panelInfo.audience}” (from your pitch).`),
           );
         } else {
-          state.panelInfo = {
-            auto: true,
-            audience: '',
-            segments: 0,
-            fallback: true,
-            note: (pj && pj.note) || 'Could not build a panel from your pitch — using the preset panel instead.',
-          };
-          toast(state.panelInfo.note);
-          $('feed').replaceChildren(emptyLine('Waiting for the first buyers to answer…'));
+          useAuto = true;
+          applyFallback(pj, 'Could not build a panel from your pitch — using a general consumer panel instead.');
         }
       } catch (e) {
         stopWait();
         if (state.stopped) throw e;
-        state.panelInfo = { auto: true, audience: '', segments: 0, fallback: true, note: 'Could not build a panel from your pitch — using the preset panel instead.' };
-        toast(state.panelInfo.note);
+        useAuto = true;
+        applyFallback(null, 'Could not build a panel from your pitch — using a general consumer panel instead.');
       }
     }
     stopWait();
@@ -555,7 +628,7 @@ async function start() {
       const res = await fetch('/api/chunk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pitch, preset, seed, buyers: total, chunkIndex, chunkSize, audience: useAudience, auto: useAuto }),
+        body: JSON.stringify({ pitch, preset, seed, buyers: total, chunkIndex, chunkSize, audience: useAudience, auto: useAuto, generalPanel: useGeneral }),
         signal: state.abort.signal,
       });
       if (!res.ok || !res.body) throw new Error(`batch ${chunkIndex} failed (${res.status})`);
@@ -588,7 +661,7 @@ async function start() {
               state.panelFallbackShown = true;
               if (!state.panelInfo || !state.panelInfo.fallback) {
                 state.panelInfo = ev.panel;
-                toast(ev.panel.note || 'Custom panel unavailable — the preset panel was used.');
+                toast(ev.panel.note || 'Custom panel unavailable — using a general consumer panel instead.');
               }
             } else if (ev.panel && !state.panelInfo) {
               state.panelInfo = ev.panel;
@@ -664,7 +737,8 @@ async function start() {
     }
 
     state.pitch = pitch.replace(/\s+/g, ' ').trim().slice(0, 220);
-    const rerun = new URLSearchParams({ pitch: pitch.slice(0, 600), seed: String(seed), preset, auto: '1' });
+    const rerun = new URLSearchParams({ pitch: pitch.slice(0, 600), seed: String(seed), auto: '1' });
+    if (state.presetOverride) rerun.set('preset', state.presetOverride);
     if (useAudience) rerun.set('audience', useAudience);
     let share = shareText({ pitch, stats, verdict: state.verdict, seed, mode, modelMix: state.modelMix });
     if (state.comparePending && state.compareA) {
@@ -780,7 +854,9 @@ function renderReport(s, verdict) {
       ? state.panelInfo.fallback
         ? state.panelInfo.note
         : `${state.panelInfo.auto ? 'auto panel' : 'panel'}: ${state.panelInfo.segments} sub-segments of “${state.panelInfo.audience}”`
-      : '',
+      : state.presetOverride
+        ? `preset panel: ${state.presetOverride}`
+        : '',
     mix,
     `${Math.round(state.durationMs / 1000)}s`,
     `seed ${state.seed}`,
@@ -1186,11 +1262,10 @@ const params = new URLSearchParams(location.search);
 if (params.get('pitch')) $('pitch').value = params.get('pitch').slice(0, 2000);
 if (params.get('audience')) {
   $('audience').value = params.get('audience').slice(0, 120);
-  updatePresetCap();
 }
-if (params.get('preset') && [...presetSel.options].some((o) => o.value === params.get('preset'))) {
-  presetSel.value = params.get('preset');
-  updatePresetCap();
+// hidden power path: explicit preset from a deep link / API (UI has no preset picker)
+if (params.get('preset') && params.get('preset') !== 'auto') {
+  state.presetOverride = params.get('preset').slice(0, 40);
 }
 if (params.get('seed') && Number(params.get('seed')) > 0) state.seed = Math.floor(Number(params.get('seed')));
 if (params.get('auto') === '1' && $('pitch').value.trim()) {

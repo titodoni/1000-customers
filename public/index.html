@@ -43,9 +43,9 @@
       <div class="titletext">
         <h1 id="pageTitle">Demand read</h1>
         <p class="lede" id="setupHead">
-          Paste a pitch or a landing page. <strong>1,000 simulated buyers</strong> from 10 segments in 21
-          countries — or a custom panel built for any audience you name — react to it in parallel, and you get
-          how many would sign up today, what they would pay, and what stops the rest, before you build the thing.
+          Paste a pitch or a landing page. <strong>1,000 simulated buyers</strong> — a panel built from your
+          pitch, or for any audience you name — react to it in parallel, and you get how many would sign up
+          today, what they would pay, and what stops the rest, before you build the thing.
         </p>
         <p class="lede" id="runHead" hidden></p>
         <div id="reportHead" hidden>
@@ -66,11 +66,12 @@
           <button type="button" class="ghost" id="stopBtn">Stop the run</button>
         </div>
         <div class="act-group" id="reportActions" hidden>
+          <button type="button" class="primary" id="shareBtn">Share</button>
           <button type="button" class="ghost" id="copyBtn">Copy summary</button>
           <button type="button" class="ghost" id="csvBtn">Export CSV</button>
           <button type="button" class="ghost" id="cardBtn">Share card</button>
           <button type="button" class="ghost" id="compareBtn">Compare variant</button>
-          <button type="button" class="primary" id="againBtn">New run</button>
+          <button type="button" class="ghost" id="againBtn">New run</button>
         </div>
       </div>
     </div>
@@ -103,19 +104,14 @@
           <div class="field audience-field">
             <label class="field-label" for="audience">Who judges it? <span class="label-opt">optional</span></label>
             <div class="audience-row">
-              <input id="audience" type="text" maxlength="120" autocomplete="off" placeholder="Pick a suggestion, or type e.g. housewives in Indonesia" />
-              <button type="button" class="ghost" id="suggestBtn">Suggest from pitch</button>
+              <input id="audience" type="text" maxlength="120" autocomplete="off" placeholder="Leave empty: AI infers the audience from your pitch" />
+              <button type="button" class="ghost" id="suggestBtn">Suggest audiences</button>
             </div>
             <div id="audienceSuggestions" class="suggestions" hidden role="group" aria-label="Suggested audiences from your pitch"></div>
-            <p class="cap" id="audienceCap">Pick one suggested from your pitch, or type your own: one model call builds a custom panel of 6–8 sub-segments with stated budgets in their currency. Leave empty and the panel is built from your pitch automatically. Willingness to pay is always reported in USD/month.</p>
+            <p class="cap" id="audienceCap">Empty: one model call infers the audience from your pitch and builds a panel of 6–8 sub-segments with stated budgets in their currency. Type an audience or pick a suggestion to override. Willingness to pay is always reported in USD/month.</p>
           </div>
 
-          <div class="fieldrow">
-            <div class="field">
-              <label class="field-label" for="preset">Panel</label>
-              <select id="preset"></select>
-              <p class="cap" id="presetCap">The panel's segment and country mix.</p>
-            </div>
+          <div class="fieldrow single">
             <div class="field">
               <span class="field-label">Panel size</span>
               <p class="readout"><b id="panelSize">1,000</b> buyers<span class="readout-sub" id="panelSub">one model call each</span></p>
@@ -278,7 +274,20 @@
       <canvas id="cardCanvas" width="1200" height="630"></canvas>
       <div class="modal-actions">
         <button type="button" class="primary" id="cardDownload">Download PNG</button>
+        <button type="button" class="ghost" id="cardShare">Share PNG</button>
         <button type="button" class="ghost" id="cardClose">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="shareModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="shareTitle">
+    <div class="modal-box share-box panel">
+      <h2 id="shareTitle">Share this demand read</h2>
+      <p class="cap">Send the verdict, the five numbers, and a re-run link.</p>
+      <div id="shareLinks" class="share-links"></div>
+      <div class="modal-actions">
+        <button type="button" class="ghost" id="shareCopy">Copy summary</button>
+        <button type="button" class="ghost" id="shareClose">Close</button>
       </div>
     </div>
   </div>

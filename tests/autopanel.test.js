@@ -67,7 +67,7 @@ test('autoPanelFor falls back cleanly on bad output / failure', async () => {
   const bad = autoPanelFor('some pitch that triggers garbage output from the model', async () => ({ content: 'not json' }));
   assert.equal((await bad).fallback, true);
   assert.equal((await bad).panel, null);
-  assert.match((await bad).note, /preset panel/);
+  assert.match((await bad).note, /general consumer panel/);
   const badAudience = autoPanelGenerator(async () => ({ content: JSON.stringify({ segments: JSON.parse(GUITAR_JSON).segments, countries: { US: 100 } }) }));
   await assert.rejects(() => badAudience({ pitch: 'x' }), /invalid auto panel/);
 });

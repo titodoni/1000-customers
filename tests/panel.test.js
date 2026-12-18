@@ -147,7 +147,7 @@ test('panelFor falls back on failure, never throws, and does not cache the failu
   const out = await panelFor('garbage audience text !!', gen);
   assert.equal(out.fallback, true);
   assert.equal(out.panel, null);
-  assert.match(out.note, /preset panel was used/);
+  assert.match(out.note, /general consumer panel/);
 
   // failure not cached: a retry with a working generator succeeds
   fail = false;
@@ -163,7 +163,7 @@ test('panelGenerator: garbage LLM output → fallback; parallel calls dedupe to 
   const gen = panelGenerator(junkChat);
   const out = await panelFor('asdfsdf not an audience', gen);
   assert.equal(out.fallback, true);
-  assert.match(out.note, /preset panel was used/);
+  assert.match(out.note, /general consumer panel/);
 
   // working chat: three concurrent resolutions share one in-flight call
   clearPanelCache();

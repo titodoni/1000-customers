@@ -39,15 +39,16 @@ segment. A **Stop the run** button ends it early and reports on what already lan
 Every definition is on the setup screen, so the five numbers are readable before you run anything.
 No accounts, no payments, no database. One run = one session.
 
-**Any audience, not just tech.** By default (**Auto — from your pitch**) one routed call
-infers the target audience from the pitch and builds a custom panel of 6–8 sub-segments of
-it — with roles, local-currency budgets, buy propensity and objections, plus a country mix.
-A guitar app gets guitar learners and music teachers, not indie hackers. Or click
-**Suggest from pitch** for 3–4 audience options grounded in the pitch, or type your own in
-**Who judges it?**. The generated panel is validated, cached per audience/pitch, and feeds the
-same persona generator, demand map, CSV and share card. Invalid output, a timeout or an API
-error falls back to the selected preset with a small note; the run never fails. Explicit
-presets (Global mix, Indonesia local, …) are still there as a manual fallback panel.
+**Any audience, not just tech.** No preset picker. By default one routed call reads the pitch,
+infers the target audience, and builds a custom panel of 6–8 sub-segments of it — with roles,
+local-currency budgets, buy propensity and objections, plus a country mix. A guitar app gets
+guitar learners and music teachers; a Ramadan app gets Muslim families observing Ramadan with
+IDR budgets. Or click **Suggest audiences** for 3–4 audience options grounded in the pitch, or
+type your own in **Who judges it?** to override. The generated panel is validated, cached per
+audience/pitch, and feeds the same persona generator, demand map, CSV and share card. Invalid
+output, a timeout or an API error falls back to a neutral **general consumer** panel with a
+small note; the run never fails. (The old tech presets still exist only as a hidden API/deep-link
+fallback: `?preset=indonesia`.)
 
 **Refine with AI.** Rough notes like "deterjen bubuk buat ibu-ibu, murah" become a precise
 product pitch (name, audience, what it does, price if given) in one routed call — same

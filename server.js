@@ -9,7 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { loadEnv } from './lib/env.js';
-import { makeBuyers, personaText, PRESETS, isPresetId } from './lib/buyers.js';
+import { makeBuyers, personaText, GENERAL_PANEL, isPresetId } from './lib/buyers.js';
 import { askBuyer, verdictLine, pool, hasKey, config, chat } from './lib/llm.js';
 import { aggregate, fallbackVerdict, shareText } from './lib/aggregate.js';
 import { demoBuyer, demoBuyerRng, demoRng } from './lib/demo.js';
@@ -144,54 +144,56 @@ function originAllowed(req) {
   }
 }
 
-// Resolve the audience panel. Generate only in live mode; demo mode falls back to
-// the preset immediately (no key = no panel call, per the never-fail rule).
+// Resolve the panel:
+// - explicit `audience` → custom panel (LLM, cached)
+// - `auto` + pitch → panel inferred from the pitch (LLM, cached)
+// - `general` → neutral general-consumer panel (used when the browser already got a fallback)
+// - none → caller's hidden preset (API/deep-link power path)
+// Failure or offline demo falls back to the neutral general-consumer panel, never tech presets.
 const panelGen = () => (mode() === 'live' ? panelGenerator(chat) : null);
+const generalInfo = (extra) => ({
+  audience: GENERAL_PANEL.audience,
+  segments: GENERAL_PANEL.segments.length,
+  fallback: true,
+  general: true,
+  note: extra.note || 'Could not build a panel — using a general consumer panel instead.',
+  ...extra,
+});
 
-async function resolvePanel(audience, { auto = false, pitch = '' } = {}) {
+async function resolvePanel(audience, { auto = false, pitch = '', general = false } = {}) {
+  if (general) return { panel: GENERAL_PANEL, info: null };
   const trimmed = String(audience || '').trim().slice(0, AUDIENCE_MAX);
   if (trimmed) {
     if (mode() !== 'live') {
       return {
-        panel: null,
-        info: {
-          audience: trimmed,
-          segments: 0,
-          fallback: true,
-          demo: true,
-          note: `Offline demo mode — custom panels need a live API key. Using the preset panel instead of “${trimmed}”.`,
-        },
+        panel: GENERAL_PANEL,
+        info: generalInfo({ note: `Offline demo mode — custom panels need a live API key. Using a general consumer panel instead of “${trimmed}”.` }),
       };
     }
     const out = await panelFor(trimmed, panelGen());
+    if (out.fallback) return { panel: GENERAL_PANEL, info: generalInfo({ note: out.note }) };
     return {
-      panel: out.fallback ? null : out.panel,
-      info: { audience: out.audience, segments: out.panel ? out.panel.segments.length : 0, fallback: out.fallback, note: out.note },
+      panel: out.panel,
+      info: { audience: out.audience, segments: out.panel.segments.length, fallback: false, note: out.note },
     };
   }
   if (!auto) return { panel: null, info: null };
   // default path: infer the audience from the pitch (one call, cached per pitch)
   if (mode() !== 'live') {
     return {
-      panel: null,
-      info: {
-        auto: true,
-        audience: '',
-        segments: 0,
-        fallback: true,
-        demo: true,
-        note: 'Offline demo mode — auto panels need a live API key. Using the preset panel instead.',
-      },
+      panel: GENERAL_PANEL,
+      info: generalInfo({ auto: true, note: 'Offline demo mode — auto panels need a live API key. Using a general consumer panel instead.' }),
     };
   }
   const out = await autoPanelFor(pitch, autoPanelGenerator(chat));
+  if (out.fallback) return { panel: GENERAL_PANEL, info: generalInfo({ auto: true, note: out.note }) };
   return {
-    panel: out.fallback ? null : out.panel,
+    panel: out.panel,
     info: {
       auto: true,
-      audience: out.panel?.audience || '',
-      segments: out.panel ? out.panel.segments.length : 0,
-      fallback: out.fallback,
+      audience: out.panel.audience,
+      segments: out.panel.segments.length,
+      fallback: false,
       note: out.note,
     },
   };
@@ -225,7 +227,11 @@ async function handleChunk(req, res) {
   const buyerPitch = pitch.slice(0, 800);
   const chunkSize = clampInt(body.chunkSize, 1, 200, 40);
   const chunkIndex = clampInt(body.chunkIndex, 0, Math.max(0, Math.ceil(count / chunkSize) - 1), 0);
-  const { panel, info: panelInfo } = await resolvePanel(body.audience, { auto: Boolean(body.auto), pitch });
+  const { panel, info: panelInfo } = await resolvePanel(body.audience, {
+    auto: Boolean(body.auto),
+    pitch,
+    general: body.generalPanel === true,
+  });
   const buyers = makeBuyers({ count, preset, seed, panel }).slice(chunkIndex * chunkSize, chunkIndex * chunkSize + chunkSize);
 
   res.writeHead(200, {
@@ -317,7 +323,11 @@ async function handleRun(req, res) {
     if (String(body.audience || '').trim()) {
       send({ type: 'status', msg: `Building a panel for “${String(body.audience).trim().slice(0, AUDIENCE_MAX)}”…` });
     }
-    const { panel, info: panelInfo } = await resolvePanel(body.audience, { auto: Boolean(body.auto), pitch });
+    const { panel, info: panelInfo } = await resolvePanel(body.audience, {
+      auto: Boolean(body.auto),
+      pitch,
+      general: body.generalPanel === true,
+    });
     if (panelInfo) send({ type: panelInfo.fallback ? 'warn' : 'status', msg: panelInfo.note });
     const buyers = makeBuyers({ count, preset, seed, panel });
     send({ type: 'run', total: count, seed, preset, mode: m, model: m === 'live' ? config().model : 'offline-sim' });
@@ -389,6 +399,15 @@ async function handlePanel(req, res) {
     return;
   }
   const audience = String(body.audience || '').trim().slice(0, AUDIENCE_MAX);
+  const generalReply = (extra) => ({
+    audience: GENERAL_PANEL.audience,
+    panel: GENERAL_PANEL,
+    segments: GENERAL_PANEL.segments.length,
+    fallback: true,
+    general: true,
+    cached: false,
+    ...extra,
+  });
   if (body.auto === true && !audience) {
     const pitch = String(body.pitch || '').trim().slice(0, 2000);
     if (pitch.length < 20) {
@@ -399,19 +418,22 @@ async function handlePanel(req, res) {
     res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
     if (mode() !== 'live') {
       res.end(
-        JSON.stringify({
-          auto: true,
-          audience: '',
-          panel: null,
-          fallback: true,
-          cached: false,
-          demo: true,
-          note: 'Offline demo mode — auto panels need a live API key. Using the preset panel instead.',
-        }),
+        JSON.stringify(
+          generalReply({
+            auto: true,
+            demo: true,
+            note: 'Offline demo mode — auto panels need a live API key. Using a general consumer panel instead.',
+          }),
+        ),
       );
       return;
     }
-    res.end(JSON.stringify({ auto: true, ...(await autoPanelFor(pitch, autoPanelGenerator(chat))) }));
+    const out = await autoPanelFor(pitch, autoPanelGenerator(chat));
+    if (out.fallback) {
+      res.end(JSON.stringify(generalReply({ auto: true, note: out.note })));
+      return;
+    }
+    res.end(JSON.stringify({ auto: true, ...out }));
     return;
   }
   if (audience.length < 2) {
@@ -422,30 +444,24 @@ async function handlePanel(req, res) {
   res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
   if (mode() !== 'live') {
     res.end(
-      JSON.stringify({
-        audience,
-        panel: null,
-        fallback: true,
-        cached: false,
-        demo: true,
-        note: `Offline demo mode — custom panels need a live API key. Using the preset panel instead of “${audience}”.`,
-      }),
+      JSON.stringify(
+        generalReply({
+          demo: true,
+          note: `Offline demo mode — custom panels need a live API key. Using a general consumer panel instead of “${audience}”.`,
+        }),
+      ),
     );
     return;
   }
   try {
     const out = await panelFor(audience, panelGen());
+    if (out.fallback) {
+      res.end(JSON.stringify(generalReply({ note: out.note })));
+      return;
+    }
     res.end(JSON.stringify(out));
-  } catch (e) {
-    res.end(
-      JSON.stringify({
-        audience,
-        panel: null,
-        fallback: true,
-        cached: false,
-        note: `Could not build a panel for “${audience}” — the preset panel was used instead.`,
-      }),
-    );
+  } catch {
+    res.end(JSON.stringify(generalReply({ note: `Could not build a panel for “${audience}” — using a general consumer panel instead.` })));
   }
 }
 
@@ -472,7 +488,7 @@ async function handleAudiences(req, res) {
         audiences: null,
         fallback: true,
         cached: false,
-        note: 'Offline demo — audience suggestions need a live API key. Type an audience or use a preset panel.',
+        note: 'Offline demo — audience suggestions need a live API key. Type an audience or leave empty to let AI decide from your pitch.',
       }),
     );
     return;
@@ -604,7 +620,6 @@ const server = http.createServer(async (req, res) => {
         concurrency: c.concurrency,
         chunkSize: 40,
         chunkParallel: clampInt(process.env.CHUNK_PARALLEL, 1, 32, 8),
-        presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, blurb: p.blurb })),
       }));
       return;
     }
