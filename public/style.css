@@ -175,9 +175,19 @@ textarea:hover, input:hover, select:hover { border-color: #5c5c5c; }
 textarea:focus, input:focus, select:focus { border-color: var(--accent); outline: none; }
 .fieldrow { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-top: 16px; }
 .audience-field { margin-top: 16px; }
-.audience-row { display: flex; gap: 10px; }
+.pitch-tools { display: flex; gap: 8px; margin: 10px 0 8px; }
+.pitch-tools .ghost {
+  height: 32px; padding: 0 12px; font-size: 12.5px;
+  background: var(--sunken); border: 1px solid var(--control); border-radius: 10px; color: var(--text);
+}
+.pitch-tools .ghost:hover { border-color: var(--accent); background: var(--sunken); color: var(--text); }
+.audience-row { display: flex; gap: 10px; align-items: stretch; }
 .audience-row input { flex: 1; min-width: 0; }
-.audience-row button { flex: none; white-space: nowrap; }
+.audience-row .ghost {
+  flex: none; white-space: nowrap; height: auto; padding: 0 14px;
+  background: var(--sunken); border: 1px solid var(--control); border-radius: 12px; color: var(--text);
+}
+.audience-row .ghost:hover { border-color: var(--accent); background: var(--sunken); color: var(--text); }
 .suggestions { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
 .suggestions[hidden] { display: none; }
 .sug { display: flex; flex-direction: column; gap: 2px; text-align: left; font: inherit; background: var(--sunken); border: 1px solid var(--control); border-radius: 10px; padding: 8px 12px; color: var(--text); cursor: pointer; }
