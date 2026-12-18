@@ -99,14 +99,18 @@
           </div>
 
           <div class="field audience-field">
-            <label class="field-label" for="audience">Who is this for? <span class="label-opt">optional</span></label>
-            <input id="audience" type="text" maxlength="120" autocomplete="off" placeholder="e.g. housewives in Indonesia, small cafe owners in Brazil" />
-            <p class="cap" id="audienceCap">Empty: the panel below judges it. Filled in: one model call builds a custom panel of 6–8 sub-segments for that audience, with stated budgets in their own currency. Willingness to pay is reported in USD/month.</p>
+            <label class="field-label" for="audience">Who judges it? <span class="label-opt">optional</span></label>
+            <div class="audience-row">
+              <input id="audience" type="text" maxlength="120" autocomplete="off" placeholder="Pick a suggestion, or type e.g. housewives in Indonesia" />
+              <button type="button" class="ghost" id="suggestBtn">Suggest from pitch</button>
+            </div>
+            <div id="audienceSuggestions" class="suggestions" hidden role="group" aria-label="Suggested audiences from your pitch"></div>
+            <p class="cap" id="audienceCap">Pick one suggested from your pitch, or type your own: one model call builds a custom panel of 6–8 sub-segments, with stated budgets in their own currency. Leave empty to use the preset panel below. Willingness to pay is always reported in USD/month.</p>
           </div>
 
           <div class="fieldrow">
             <div class="field">
-              <label class="field-label" for="preset">Who judges it</label>
+              <label class="field-label" for="preset">Or preset panel</label>
               <select id="preset"></select>
               <p class="cap" id="presetCap">The panel's segment and country mix.</p>
             </div>

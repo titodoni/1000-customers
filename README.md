@@ -39,9 +39,10 @@ segment. A **Stop the run** button ends it early and reports on what already lan
 Every definition is on the setup screen, so the five numbers are readable before you run anything.
 No accounts, no payments, no database. One run = one session.
 
-**Any audience, not just tech.** Fill in **Who is this for?** (e.g. "housewives in Indonesia",
-"small cafe owners in Brazil") and one model call before the swarm builds a custom panel of 6–8
-sub-segments of that audience — with roles, local-currency budgets, buy propensity and objections,
+**Any audience, not just tech.** Click **Suggest from pitch** and one routed call proposes
+3–4 audience panels grounded in the pitch (e.g. "housewives in Indonesia", "small laundry
+shop owners in Java cities", "housewives in the Philippines"); pick one, or type your own
+in **Who judges it?**. One more call builds the custom panel of 6–8 sub-segments of that audience — with roles, local-currency budgets, buy propensity and objections,
 plus a country mix. The generated panel is validated, cached per audience, and feeds the same
 persona generator, demand map, CSV and share card as the presets. Invalid output, a timeout or an
 API error falls back to the selected preset with a small note; the run never fails. Leave the field

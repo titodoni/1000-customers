@@ -6,7 +6,7 @@ import { aggregate, fallbackVerdict } from '../lib/aggregate.js';
 import { buyerMessages, parseBuyerReply, verdictMessages, refineMessages, parseRefineReply } from '../lib/prompt.js';
 import { demoBuyer, demoBuyerRng } from '../lib/demo.js';
 import { fetchPitch } from '../lib/fetchpitch.js';
-import { panelFor, panelGenerator, AUDIENCE_MAX } from '../lib/panel.js';
+import { panelFor, panelGenerator, audienceSuggestFor, audienceSuggester, AUDIENCE_MAX } from '../lib/panel.js';
 
 const DEFAULT_BUYERS = 1000;
 const CHUNK_SIZE = 8; // Workers allows ~6 concurrent connections per host per invocation
@@ -270,6 +270,20 @@ async function handlePanel(req, env, body) {
   }
 }
 
+async function handleAudiences(req, env, body) {
+  const pitch = String(body.pitch || '').trim().slice(0, 2000);
+  if (pitch.length < 20) return json({ error: 'Write your pitch first — audience suggestions come from it.' }, 400);
+  if (modeOf(env) !== 'live') {
+    return json({
+      audiences: null,
+      fallback: true,
+      cached: false,
+      note: 'Offline demo — audience suggestions need a live API key. Type an audience or use a preset panel.',
+    });
+  }
+  return json(await audienceSuggestFor(pitch, audienceSuggester((opts) => chat(env, opts))));
+}
+
 async function handleRefine(req, env, body) {
   const text = String(body.text || '').trim().slice(0, 2000);
   if (text.length < 8) return json({ error: 'Write a few words about the product first — rough notes are fine' }, 400);
@@ -336,7 +350,7 @@ export default {
           try { ok = new URL(origin).host === url.host; } catch { ok = false; }
           if (!ok) return json({ error: 'cross-origin requests are not allowed' }, 403);
         }
-        const paid = url.pathname === '/api/panel' || url.pathname === '/api/refine';
+        const paid = url.pathname === '/api/panel' || url.pathname === '/api/refine' || url.pathname === '/api/audiences';
         const limited = rateCheck(req.headers.get('cf-connecting-ip') || 'unknown', paid);
         if (limited) return json({ error: limited }, 429);
         // await: without it a rejected handler promise escapes the try/catch and becomes a 500
@@ -347,6 +361,7 @@ export default {
         if (parsed.error) return json({ error: parsed.error }, parsed.status);
         if (url.pathname === '/api/chunk') return await handleChunk(req, env, parsed.body);
         if (url.pathname === '/api/panel') return await handlePanel(req, env, parsed.body);
+        if (url.pathname === '/api/audiences') return await handleAudiences(req, env, parsed.body);
         if (url.pathname === '/api/refine') return await handleRefine(req, env, parsed.body);
         if (url.pathname === '/api/pitch') return await handlePitch(req, parsed.body);
         if (url.pathname === '/api/verdict') return await handleVerdict(req, env, parsed.body);

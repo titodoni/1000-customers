@@ -67,7 +67,7 @@ function updatePresetCap() {
     $('presetCap').textContent =
       state.mode === 'demo'
         ? 'Offline demo: custom panels need a live API key — the preset panel below will be used.'
-        : `Ignored for this run — a custom panel will be built for “${audience}”.`;
+        : `Not used — the custom panel for “${audience}” judges this run.`;
     return;
   }
   const p = presets.find((x) => x.id === presetSel.value) || presets[0];
@@ -199,6 +199,70 @@ $('undoRefineBtn').addEventListener('click', () => {
   $('pitch').focus();
 });
 
+// Suggest audiences from the pitch: one routed call returns 3-4 panel options;
+// picking one fills the audience field (the panel itself is generated at run time).
+async function pitchForSuggest() {
+  const p = $('pitch').value.trim();
+  if (p.length >= 20) return p;
+  const u = $('url').value.trim();
+  if (u) {
+    const r = await fetch('/api/pitch', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ url: u }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.pitch) throw new Error(j.error || 'Could not read that URL');
+    return j.pitch;
+  }
+  return '';
+}
+
+function renderSuggestions(list) {
+  const box = $('audienceSuggestions');
+  box.replaceChildren(
+    ...list.map((a) => {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.className = 'sug' + (audienceEl.value.trim() === a.audience ? ' is-on' : '');
+      b.innerHTML = `<span class="sug-label">${esc(a.label)}</span><span class="sug-aud">${esc(a.audience)}</span>${a.why ? `<span class="sug-why">${esc(a.why)}</span>` : ''}`;
+      b.addEventListener('click', () => {
+        audienceEl.value = a.audience;
+        updatePresetCap();
+        box.querySelectorAll('.sug').forEach((x) => x.classList.remove('is-on'));
+        b.classList.add('is-on');
+      });
+      return b;
+    }),
+  );
+  box.hidden = false;
+}
+
+$('suggestBtn').addEventListener('click', async () => {
+  const btn = $('suggestBtn');
+  if (btn.disabled) return;
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = 'Suggesting…';
+  try {
+    const pitch = await pitchForSuggest();
+    if (pitch.length < 20) throw new Error('Write your pitch first — audience suggestions come from it');
+    const r = await fetch('/api/audiences', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ pitch }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !Array.isArray(j.audiences)) throw new Error(j.error || j.note || 'Could not suggest audiences');
+    renderSuggestions(j.audiences);
+  } catch (e) {
+    toast(e?.message || 'Could not suggest audiences');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+});
+
 $('setupForm').addEventListener('submit', (e) => {
   e.preventDefault();
   start();
@@ -219,6 +283,7 @@ $('againBtn').addEventListener('click', () => {
   // fresh run starts from the preset default: a stale audience field would otherwise
   // silently keep judging with the previous custom (local-currency) panel
   audienceEl.value = '';
+  $('audienceSuggestions').hidden = true;
   updatePresetCap();
   $('setupHint').textContent = 'Runs in about a minute. No account, nothing stored.';
   $('setupHint').style.color = '';

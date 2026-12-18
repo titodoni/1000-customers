@@ -29,7 +29,9 @@ WHAT IT DOES
 - Refine with AI: rough notes ("deterjen bubuk buat ibu-ibu, murah") → one routed call →
   precise pitch (name, who it is for, what it does, price if given; same language; no
   invented facts) with undo.
-- Optional "Who is this for?" field: one model call builds a custom panel of 6-8
+- Suggest from pitch: one routed call proposes 3-4 audience panels grounded in the pitch
+  (geography + currency); user picks one or types their own in "Who judges it?".
+- Optional "Who judges it?" field: one model call builds a custom panel of 6-8
   sub-segments of any audience (e.g. "housewives in Indonesia", budgets in IDR) with
   a country mix; validated against the segment schema, cached per audience, falls back
   to the preset panel with a note on failure.

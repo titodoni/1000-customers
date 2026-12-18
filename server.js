@@ -14,7 +14,7 @@ import { askBuyer, verdictLine, pool, hasKey, config, chat } from './lib/llm.js'
 import { aggregate, fallbackVerdict, shareText } from './lib/aggregate.js';
 import { demoBuyer, demoBuyerRng, demoRng } from './lib/demo.js';
 import { fetchPitch } from './lib/fetchpitch.js';
-import { panelFor, panelGenerator, AUDIENCE_MAX } from './lib/panel.js';
+import { panelFor, panelGenerator, audienceSuggestFor, audienceSuggester, AUDIENCE_MAX } from './lib/panel.js';
 import { refineMessages, parseRefineReply } from './lib/prompt.js';
 
 loadEnv();
@@ -397,6 +397,38 @@ async function handlePanel(req, res) {
   }
 }
 
+// POST /api/audiences — pitch → 3-4 suggested audience panels (one Nexus Auto call, cached).
+async function handleAudiences(req, res) {
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    res.writeHead(e.status || 400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+    return;
+  }
+  const pitch = String(body.pitch || '').trim().slice(0, 2000);
+  if (pitch.length < 20) {
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Write your pitch first — audience suggestions come from it.' }));
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
+  if (mode() !== 'live') {
+    res.end(
+      JSON.stringify({
+        audiences: null,
+        fallback: true,
+        cached: false,
+        note: 'Offline demo — audience suggestions need a live API key. Type an audience or use a preset panel.',
+      }),
+    );
+    return;
+  }
+  const out = await audienceSuggestFor(pitch, audienceSuggester(chat));
+  res.end(JSON.stringify(out));
+}
+
 // POST /api/refine — rough idea → precise pitch (one Nexus Auto call).
 async function handleRefine(req, res) {
   let body;
@@ -490,7 +522,11 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ error: 'cross-origin requests are not allowed' }));
         return;
       }
-      const paid = u.pathname === '/api/panel' || u.pathname === '/api/run' || u.pathname === '/api/refine';
+      const paid =
+        u.pathname === '/api/panel' ||
+        u.pathname === '/api/run' ||
+        u.pathname === '/api/refine' ||
+        u.pathname === '/api/audiences';
       const limited = rateCheck(req.socket.remoteAddress || 'unknown', paid);
       if (limited) {
         res.writeHead(429, { 'content-type': 'application/json' });
@@ -501,6 +537,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && u.pathname === '/api/run') return await handleRun(req, res);
     if (req.method === 'POST' && u.pathname === '/api/chunk') return await handleChunk(req, res);
     if (req.method === 'POST' && u.pathname === '/api/panel') return await handlePanel(req, res);
+    if (req.method === 'POST' && u.pathname === '/api/audiences') return await handleAudiences(req, res);
     if (req.method === 'POST' && u.pathname === '/api/refine') return await handleRefine(req, res);
     if (req.method === 'POST' && u.pathname === '/api/pitch') return await handlePitch(req, res);
     if (req.method === 'POST' && u.pathname === '/api/verdict') return await handleVerdict(req, res);
