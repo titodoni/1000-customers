@@ -61,6 +61,8 @@
       <div class="title-actions">
         <div class="act-group" id="setupActions">
           <button type="button" class="ghost" id="sampleBtn">Use a sample pitch</button>
+          <button type="button" class="ghost" id="refineBtn">Refine with AI</button>
+          <button type="button" class="ghost" id="undoRefineBtn" hidden>Undo</button>
         </div>
         <div class="act-group" id="runActions" hidden>
           <button type="button" class="ghost" id="stopBtn">Stop the run</button>
@@ -87,7 +89,7 @@
           <div id="tabPitch">
             <label class="field-label" for="pitch">What are you selling?</label>
             <textarea id="pitch" rows="6" placeholder="CollabDeck: a shared whiteboard for remote design teams. Real-time cursors, async video comments, $12/mo per seat. Free for 3 boards."></textarea>
-            <p class="cap">Name, who it is for, what it does, and the price if you have one. 2–4 sentences is plenty; longer pitches do not score better.</p>
+            <p class="cap">Name, who it is for, what it does, and the price if you have one. Rough notes are fine — <strong>Refine with AI</strong> turns them into a precise pitch in the same language. 2–4 sentences is plenty; longer pitches do not score better.</p>
           </div>
 
           <div id="tabUrl" hidden>

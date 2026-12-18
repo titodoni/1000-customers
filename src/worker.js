@@ -3,7 +3,7 @@
 
 import { makeBuyers, personaText, PRESETS, isPresetId } from '../lib/buyers.js';
 import { aggregate, fallbackVerdict } from '../lib/aggregate.js';
-import { buyerMessages, parseBuyerReply, verdictMessages } from '../lib/prompt.js';
+import { buyerMessages, parseBuyerReply, verdictMessages, refineMessages, parseRefineReply } from '../lib/prompt.js';
 import { demoBuyer, demoBuyerRng } from '../lib/demo.js';
 import { fetchPitch } from '../lib/fetchpitch.js';
 import { panelFor, panelGenerator, AUDIENCE_MAX } from '../lib/panel.js';
@@ -270,6 +270,22 @@ async function handlePanel(req, env, body) {
   }
 }
 
+async function handleRefine(req, env, body) {
+  const text = String(body.text || '').trim().slice(0, 2000);
+  if (text.length < 8) return json({ error: 'Write a few words about the product first — rough notes are fine' }, 400);
+  if (modeOf(env) !== 'live') {
+    return json({ pitch: null, fallback: true, note: 'Offline demo — Refine with AI needs a live API key. Write the pitch yourself.' });
+  }
+  try {
+    const { content } = await chat(env, { messages: refineMessages(text), maxTokens: 400, temperature: 0.5, signal: req.signal });
+    const pitch = parseRefineReply(content);
+    if (!pitch || pitch.length < 20) throw new Error('no usable pitch');
+    return json({ pitch });
+  } catch {
+    return json({ error: 'Could not refine the pitch — try again or write it yourself.' }, 502);
+  }
+}
+
 async function handlePitch(req, body) {
   try {
     const pitch = await fetchPitch(String(body.url || '').trim());
@@ -320,7 +336,7 @@ export default {
           try { ok = new URL(origin).host === url.host; } catch { ok = false; }
           if (!ok) return json({ error: 'cross-origin requests are not allowed' }, 403);
         }
-        const paid = url.pathname === '/api/panel';
+        const paid = url.pathname === '/api/panel' || url.pathname === '/api/refine';
         const limited = rateCheck(req.headers.get('cf-connecting-ip') || 'unknown', paid);
         if (limited) return json({ error: limited }, 429);
         // await: without it a rejected handler promise escapes the try/catch and becomes a 500
@@ -331,6 +347,7 @@ export default {
         if (parsed.error) return json({ error: parsed.error }, parsed.status);
         if (url.pathname === '/api/chunk') return await handleChunk(req, env, parsed.body);
         if (url.pathname === '/api/panel') return await handlePanel(req, env, parsed.body);
+        if (url.pathname === '/api/refine') return await handleRefine(req, env, parsed.body);
         if (url.pathname === '/api/pitch') return await handlePitch(req, parsed.body);
         if (url.pathname === '/api/verdict') return await handleVerdict(req, env, parsed.body);
       }

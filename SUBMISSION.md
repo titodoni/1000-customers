@@ -26,6 +26,9 @@ to learn nobody wants it. This gives a demand read before code.
 WHAT IT DOES
 - Input: pitch text or landing page URL (fetched and cleaned), plus buyer-mix presets:
   Global mix, US+EU tech, Emerging markets, Indonesia local, Creators+freelancers.
+- Refine with AI: rough notes ("deterjen bubuk buat ibu-ibu, murah") → one routed call →
+  precise pitch (name, who it is for, what it does, price if given; same language; no
+  invented facts) with undo.
 - Optional "Who is this for?" field: one model call builds a custom panel of 6-8
   sub-segments of any audience (e.g. "housewives in Indonesia", budgets in IDR) with
   a country mix; validated against the segment schema, cached per audience, falls back

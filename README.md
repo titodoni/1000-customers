@@ -47,6 +47,11 @@ persona generator, demand map, CSV and share card as the presets. Invalid output
 API error falls back to the selected preset with a small note; the run never fails. Leave the field
 empty and the preset panel below judges it, unchanged.
 
+**Refine with AI.** Rough notes like "deterjen bubuk buat ibu-ibu, murah" become a precise
+product pitch (name, audience, what it does, price if given) in one routed call — same
+language, no invented facts, with undo. The pitch box guidance tells you what a good pitch
+includes: who it is for, what it does, and the price.
+
 ## Run locally
 
 Requires Node 20+. Zero runtime dependencies.

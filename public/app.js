@@ -40,6 +40,7 @@ const state = {
   comparePending: false,
   fullPitch: '',
   lastPreset: 'global',
+  pitchBeforeRefine: null,
 };
 
 /* ── boot ─────────────────────────────────────────────────────────────── */
@@ -148,8 +149,54 @@ for (const t of document.querySelectorAll('.tab[data-tab]')) {
 $('sampleBtn').addEventListener('click', () => {
   document.querySelector('.tab[data-tab="pitch"]').click();
   $('pitch').value = SAMPLE_PITCH;
+  state.pitchBeforeRefine = null;
+  $('undoRefineBtn').hidden = true;
   $('pitch').focus();
   $('pitch').setSelectionRange(SAMPLE_PITCH.length, SAMPLE_PITCH.length);
+});
+
+// Refine with AI: rough notes → one routed call → precise pitch (same language).
+// Undo restores the raw notes if the rewrite loses something.
+$('refineBtn').addEventListener('click', async () => {
+  const btn = $('refineBtn');
+  if (btn.disabled) return;
+  document.querySelector('.tab[data-tab="pitch"]').click();
+  const el = $('pitch');
+  const text = el.value.trim();
+  if (text.length < 8) {
+    toast('Write a few words about the product first — rough notes are fine');
+    el.focus();
+    return;
+  }
+  btn.disabled = true;
+  const label = btn.textContent;
+  btn.textContent = 'Refining…';
+  try {
+    const r = await fetch('/api/refine', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ text }),
+    });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok || !j.pitch) throw new Error(j.error || j.note || 'Could not refine the pitch');
+    state.pitchBeforeRefine = text;
+    el.value = j.pitch;
+    $('undoRefineBtn').hidden = false;
+    toast('Pitch refined — edit anything that is off');
+    el.focus();
+  } catch (e) {
+    toast(e?.message || 'Could not refine the pitch');
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+});
+$('undoRefineBtn').addEventListener('click', () => {
+  if (state.pitchBeforeRefine == null) return;
+  $('pitch').value = state.pitchBeforeRefine;
+  state.pitchBeforeRefine = null;
+  $('undoRefineBtn').hidden = true;
+  $('pitch').focus();
 });
 
 $('setupForm').addEventListener('submit', (e) => {

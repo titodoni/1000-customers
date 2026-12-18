@@ -15,6 +15,7 @@ import { aggregate, fallbackVerdict, shareText } from './lib/aggregate.js';
 import { demoBuyer, demoBuyerRng, demoRng } from './lib/demo.js';
 import { fetchPitch } from './lib/fetchpitch.js';
 import { panelFor, panelGenerator, AUDIENCE_MAX } from './lib/panel.js';
+import { refineMessages, parseRefineReply } from './lib/prompt.js';
 
 loadEnv();
 
@@ -396,6 +397,40 @@ async function handlePanel(req, res) {
   }
 }
 
+// POST /api/refine — rough idea → precise pitch (one Nexus Auto call).
+async function handleRefine(req, res) {
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    res.writeHead(e.status || 400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+    return;
+  }
+  const text = String(body.text || '').trim().slice(0, 2000);
+  if (text.length < 8) {
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Write a few words about the product first — rough notes are fine' }));
+    return;
+  }
+  if (mode() !== 'live') {
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ pitch: null, fallback: true, note: 'Offline demo — Refine with AI needs a live API key. Write the pitch yourself.' }));
+    return;
+  }
+  try {
+    const signal = AbortSignal.timeout(25000);
+    const { content } = await chat({ messages: refineMessages(text), maxTokens: 400, temperature: 0.5, signal });
+    const pitch = parseRefineReply(content);
+    if (!pitch || pitch.length < 20) throw new Error('no usable pitch');
+    res.writeHead(200, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ pitch }));
+  } catch (e) {
+    res.writeHead(502, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Could not refine the pitch — try again or write it yourself.' }));
+  }
+}
+
 // POST /api/pitch — landing page URL → clean pitch text.
 async function handlePitch(req, res) {
   const body = await readJson(req);
@@ -455,7 +490,7 @@ const server = http.createServer(async (req, res) => {
         res.end(JSON.stringify({ error: 'cross-origin requests are not allowed' }));
         return;
       }
-      const paid = u.pathname === '/api/panel' || u.pathname === '/api/run';
+      const paid = u.pathname === '/api/panel' || u.pathname === '/api/run' || u.pathname === '/api/refine';
       const limited = rateCheck(req.socket.remoteAddress || 'unknown', paid);
       if (limited) {
         res.writeHead(429, { 'content-type': 'application/json' });
@@ -466,6 +501,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'POST' && u.pathname === '/api/run') return await handleRun(req, res);
     if (req.method === 'POST' && u.pathname === '/api/chunk') return await handleChunk(req, res);
     if (req.method === 'POST' && u.pathname === '/api/panel') return await handlePanel(req, res);
+    if (req.method === 'POST' && u.pathname === '/api/refine') return await handleRefine(req, res);
     if (req.method === 'POST' && u.pathname === '/api/pitch') return await handlePitch(req, res);
     if (req.method === 'POST' && u.pathname === '/api/verdict') return await handleVerdict(req, res);
     if (req.method === 'GET' && u.pathname === '/api/health') {
