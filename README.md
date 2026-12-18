@@ -124,6 +124,21 @@ browser ──POST /api/pitch──▶ fetch landing page → clean pitch text
 Measured 15 Dec 2026, live Nexus Auto, 1000 buyers: **~55s wall clock, 0 failed calls**
 on the Workers deployment; ~15–55s on a local Node host depending on upstream load.
 
+## Why Nexus Auto (jury brief: [docs/NEXUS_JURY.md](docs/NEXUS_JURY.md))
+
+- Every model call goes through `model: "auto"` — 1,000 buyer reactions + 1 audience panel +
+  1 verdict = **1,002 independent routing decisions per run**.
+- The model that actually served each buyer is read from the API response and shown in the
+  report and share text: `Models via Nexus Auto: deepseek-v4p1-flash ×712 · kimi-k2.7 ×288`.
+  It is live evidence of routing, not a claim.
+- Routing replaces a traditional single-model agent loop: stateless one-shot JSON calls,
+  `reasoning_effort: none`, ~100 output tokens each, 64 in flight on a Node host, 8 per Worker
+  invocation.
+- Model diversity is the product: 1,000 opinions from a portfolio of open-weight models, not
+  one model role-playing 1,000 people.
+- Honest scope: the seed fixes the personas, not the answers; simulated panel, not market
+  validation — said on setup, report meta, share text, CSV and card.
+
 ## Deploy
 
 ### Cloudflare Workers (live deployment)
@@ -165,8 +180,9 @@ lib/llm.js          Node Fireworks client, retries, process-wide concurrency lim
 lib/aggregate.js    demand map aggregation: rates, medians, percentiles, objection reasons,
                     sample quotes, share text (also runs in the browser)
 lib/demo.js         offline demo swarm
-lib/fetchpitch.js   landing page URL → clean pitch text
-tests/              node --test: panel validation, persona generation, caching, fallback
+lib/fetchpitch.js   landing page URL → clean pitch text (SSRF-guarded)
+docs/NEXUS_JURY.md  jury brief: what Nexus Auto does here vs traditional agents
+tests/              node --test: panel validation, persona generation, caching, fallback, security
 public/             true-black UI, one screen per state (vanilla JS, no build step)
 public/charts.js    small SVG chart helper (bars, ticks, labels) for the price histogram
 public/card.js      canvas-rendered shareable result card

@@ -26,11 +26,19 @@ to learn nobody wants it. This gives a demand read before code.
 WHAT IT DOES
 - Input: pitch text or landing page URL (fetched and cleaned), plus buyer-mix presets:
   Global mix, US+EU tech, Emerging markets, Indonesia local, Creators+freelancers.
+- Optional "Who is this for?" field: one model call builds a custom panel of 6-8
+  sub-segments of any audience (e.g. "housewives in Indonesia", budgets in IDR) with
+  a country mix; validated against the segment schema, cached per audience, falls back
+  to the preset panel with a note on failure.
 - 1000 parallel buyer agents: one fast open-weight chat completion per buyer, JSON-only
   (reaction, objection, objection tag, willingness to pay, buy/pass). Personas are
   deterministic from a run seed: segment, country, age, role, budget, skepticism.
-- Live streaming UI: swarm counter climbs, buyer reactions stream in with BUY/PASS and
-  $/mo pills, buy-intent and median-WTP chips update as the swarm lands.
+- Fireworks + Nexus Auto routing is the core: every call uses `model: "auto"` — 1,000 buyer
+  calls + 1 audience panel call + 1 verdict call = 1,002 routing decisions per run. The model
+  id returned by the API is tallied and shown in the report and share text
+  (see docs/NEXUS_JURY.md for the jury brief: Nexus vs traditional agents).
+- Live streaming UI: swarm counter climbs, buyer reactions stream in with Would sign up /
+  Passed pills and USD/mo, would-sign-up and median-would-pay chips update as the swarm lands.
 - Demand map: conversion estimate by segment and country, top 3 objections with real
   sample quotes, willingness-to-pay curve and price sweet spot, one model-written
   verdict line.
@@ -125,13 +133,15 @@ Then confirm the remote check goes green in the form.
 
 ## Demo video — 60s shot list (record after push)
 
-1. `0:00` App open, header shows **● LIVE — Fireworks**. Say the one line:
-   "Paste a pitch, 1000 buyers react in parallel, demand map in under a minute."
-2. `0:08` Paste pitch (or landing URL), pick **Indonesia local**, hit **Run the swarm**.
-3. `0:12` Counter climbing, reactions streaming: read one BUY and one PASS aloud.
-4. `0:35` Results land: verdict line, segment bars, country bars.
+1. `0:00` App open, header shows **● Live inference · Nexus Auto**. Say the one line:
+   "Paste a pitch, 1000 buyers react in parallel, demand map in about a minute."
+2. `0:08` Paste pitch (or landing URL), pick **Indonesia local** (or type an audience in
+   **Who is this for?**), hit **Run the swarm**.
+3. `0:12` Counter climbing, reactions streaming: read one Would sign up and one Passed aloud.
+4. `0:35` Results land: verdict line, segment bars, country bars; open "Nexus Auto routing
+   details" — the model mix that answered this run.
 5. `0:48` Objections + price curve + sweet spot.
-6. `0:55` **Download share card** → card on screen. End line: "No accounts, no database.
+6. `0:55` **Share card** → preview → Download PNG. End line: "No accounts, no database.
    Just demand, before you ship."
 
 Record 1280×720+, keep the URL bar visible. Redact the API key from any terminal shot.

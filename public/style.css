@@ -189,6 +189,11 @@ textarea:focus, input:focus, select:focus { border-color: var(--accent); outline
 .modal-box canvas { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--border); }
 .modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
 
+.nexus { margin-top: 10px; font-size: 12.5px; line-height: 1.5; color: var(--faint); max-width: 760px; }
+.nexus summary { cursor: pointer; color: var(--muted); font-size: 12.5px; }
+.nexus summary:hover { color: var(--text); }
+.nexus p { margin: 6px 0 0; }
+
 .deflist { margin: 10px 0 0; flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 2px; }
 .deflist > div { padding: 9px 0; border-top: 0; }
 .deflist > div + div { border-top: 1px solid var(--rule); }

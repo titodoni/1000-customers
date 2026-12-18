@@ -591,6 +591,30 @@ function renderReport(s, verdict) {
   $('runMeta').textContent = meta.join(' · ');
   $('runPitch').textContent = state.pitch ? `Tested: ${state.pitch}` : '';
 
+  // Nexus routing detail: collapsed by default so the report stays clean;
+  // opens into the live routing evidence (per-model counts from API responses).
+  const nd = $('nexusDetails');
+  if (state.mode === 'live' && state.modelMix && state.modelMix.length) {
+    const routed = s.total + 1 + (state.panelInfo && !state.panelInfo.fallback ? 1 : 0);
+    const mixRows = state.modelMix
+      .map(([m, n]) => `${m} ×${n} (${Math.round((n / s.total) * 100)}%)`)
+      .join(' · ');
+    $('nexusBody').textContent =
+      `${routed} calls routed via Nexus Auto (model: "auto") — ${s.total} buyer reactions · 1 verdict` +
+      `${state.panelInfo && !state.panelInfo.fallback ? ' · 1 audience panel' : ''}. ` +
+      `Models that answered: ${mixRows}. ` +
+      `Each buyer is one stateless JSON completion (reasoning_effort: none). ` +
+      `The seed fixes the ${state.total.toLocaleString()} personas, not the answers.`;
+    nd.hidden = false;
+  } else if (state.mode === 'demo') {
+    $('nexusBody').textContent =
+      'Offline demo mode — no model calls were made. Answers are deterministic simulated reactions; ' +
+      'the persona generator, aggregation and UI are the same code as live mode.';
+    nd.hidden = false;
+  } else {
+    nd.hidden = true;
+  }
+
   // KPI strip: the answer figure leads, the rest stay siblings
   $('kpis').replaceChildren(
     kpi('Would sign up', `${s.conversionPct}%`, `${s.buys.toLocaleString()} of ${s.total.toLocaleString()} buyers said yes`, true),
