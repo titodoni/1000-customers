@@ -34,11 +34,14 @@ const state = {
   breakdown: 'segment',
   quoteTab: 'buy',
   showAll: false,
+  panelInfo: null,
+  panelFallbackShown: false,
 };
 
 /* ── boot ─────────────────────────────────────────────────────────────── */
 
 const presetSel = $('preset');
+const audienceEl = $('audience');
 let presets = FALLBACK_PRESETS;
 
 function fillPresets(list) {
@@ -54,11 +57,17 @@ function fillPresets(list) {
   updatePresetCap();
 }
 function updatePresetCap() {
+  const audience = audienceEl.value.trim();
+  if (audience) {
+    $('presetCap').textContent = `Ignored for this run — a custom panel will be built for “${audience}”.`;
+    return;
+  }
   const p = presets.find((x) => x.id === presetSel.value) || presets[0];
   $('presetCap').textContent = p && p.blurb ? p.blurb : 'The panel’s segment and country mix.';
 }
 fillPresets(FALLBACK_PRESETS);
 presetSel.addEventListener('change', updatePresetCap);
+audienceEl.addEventListener('input', updatePresetCap);
 
 fetch('/api/health')
   .then((r) => r.json())
@@ -182,6 +191,9 @@ async function start() {
   state.verdict = '';
   state.shareText = '';
   state.showAll = false;
+  state.panelInfo = null;
+  state.panelFallbackShown = false;
+  const audience = audienceEl.value.trim().slice(0, 120);
   $('startBtn').disabled = true;
   $('stopBtn').disabled = false;
   showView('run');
@@ -246,6 +258,32 @@ async function start() {
     }
     if (!pitch || pitch.length < 20) throw new Error('The pitch is too short to judge. Give it 20 characters or more.');
 
+    // Audience panel: one call before the swarm. Empty audience keeps the preset panel.
+    let useAudience = '';
+    if (audience) {
+      $('runHead').textContent = `Building a panel for “${audience}”…`;
+      try {
+        const pr = await fetch('/api/panel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ audience }),
+          signal: state.abort.signal,
+        });
+        const pj = await pr.json();
+        if (pr.ok && pj && pj.panel && !pj.fallback) {
+          useAudience = audience;
+          state.panelInfo = { audience: pj.audience || audience, segments: pj.panel.segments.length, fallback: false, note: pj.note };
+          $('runHead').textContent = `${state.panelInfo.segments} sub-segments of “${state.panelInfo.audience}”. Starting the swarm…`;
+        } else {
+          state.panelInfo = { audience, segments: 0, fallback: true, note: (pj && pj.note) || `Could not build a panel for “${audience}” — the preset panel was used instead.` };
+          toast(state.panelInfo.note);
+        }
+      } catch {
+        state.panelInfo = { audience, segments: 0, fallback: true, note: `Could not build a panel for “${audience}” — the preset panel was used instead.` };
+        toast(state.panelInfo.note);
+      }
+    }
+
     const chunks = Math.ceil(total / chunkSize);
     $('runHead').textContent = `Interviewing ${total.toLocaleString()} buyers in ${chunks} parallel batches. One fast model call each.`;
 
@@ -253,7 +291,7 @@ async function start() {
       const res = await fetch('/api/chunk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pitch, preset, seed, buyers: total, chunkIndex, chunkSize }),
+        body: JSON.stringify({ pitch, preset, seed, buyers: total, chunkIndex, chunkSize, audience: useAudience }),
         signal: state.abort.signal,
       });
       if (!res.ok || !res.body) throw new Error(`batch ${chunkIndex} failed (${res.status})`);
@@ -280,6 +318,16 @@ async function start() {
             if (ev.mode === 'live') {
               state.model = ev.model || state.model;
               $('runHead').textContent = `${state.model} is interviewing ${total.toLocaleString()} buyers in parallel.`;
+            }
+            // defensive: the panel can also fall back per batch (cache miss on the server)
+            if (ev.panel && ev.panel.fallback && !state.panelFallbackShown) {
+              state.panelFallbackShown = true;
+              if (!state.panelInfo || !state.panelInfo.fallback) {
+                state.panelInfo = ev.panel;
+                toast(ev.panel.note || 'Custom panel unavailable — the preset panel was used.');
+              }
+            } else if (ev.panel && !state.panelInfo) {
+              state.panelInfo = ev.panel;
             }
           } else if (ev.type === 'buyer') {
             results[ev.i] = { ok: true, value: ev };
@@ -439,6 +487,11 @@ function renderReport(s, verdict) {
   const meta = [
     `${s.total.toLocaleString()} buyers answered${state.stopped ? ' (run stopped early)' : ''}`,
     s.failed ? `${s.failed} calls failed` : '',
+    state.panelInfo
+      ? state.panelInfo.fallback
+        ? state.panelInfo.note
+        : `panel: ${state.panelInfo.segments} sub-segments of “${state.panelInfo.audience}”`
+      : '',
     `${Math.round(state.durationMs / 1000)}s`,
     `seed ${state.seed}`,
     state.mode === 'live' ? `${state.model} · live` : 'offline demo panel',
@@ -720,6 +773,10 @@ function toast(msg) {
 
 const params = new URLSearchParams(location.search);
 if (params.get('pitch')) $('pitch').value = params.get('pitch').slice(0, 2000);
+if (params.get('audience')) {
+  $('audience').value = params.get('audience').slice(0, 120);
+  updatePresetCap();
+}
 if (params.get('preset') && [...presetSel.options].some((o) => o.value === params.get('preset'))) {
   presetSel.value = params.get('preset');
   updatePresetCap();

@@ -172,6 +172,8 @@ textarea::placeholder, input::placeholder { color: var(--faint); }
 textarea:hover, input:hover, select:hover { border-color: #5c5c5c; }
 textarea:focus, input:focus, select:focus { border-color: var(--accent); outline: none; }
 .fieldrow { display: grid; grid-template-columns: 1fr 1fr; gap: var(--gap); margin-top: 16px; }
+.audience-field { margin-top: 16px; }
+.label-opt { font-weight: 400; font-size: 11.5px; color: var(--faint); margin-left: 4px; }
 .field { min-width: 0; }
 .readout { margin: 0; font-size: 14px; color: var(--muted); height: 38px; display: flex; align-items: center; gap: 8px; }
 .readout b { font-size: 16px; font-weight: 600; color: var(--text); font-variant-numeric: tabular-nums; }

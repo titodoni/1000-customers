@@ -32,8 +32,8 @@
         <h1 id="pageTitle">Demand read</h1>
         <p class="lede" id="setupHead">
           Paste a pitch or a landing page. <strong>1,000 simulated buyers</strong> from 10 segments in 21
-          countries react to it in parallel, and you get how many would sign up today, what they would pay,
-          and what stops the rest, before you build the thing.
+          countries — or a custom panel built for any audience you name — react to it in parallel, and you get
+          how many would sign up today, what they would pay, and what stops the rest, before you build the thing.
         </p>
         <p class="lede" id="runHead" hidden></p>
         <div id="reportHead" hidden>
@@ -77,6 +77,12 @@
             <label class="field-label" for="url">Landing page URL</label>
             <input id="url" type="url" placeholder="https://yourlandingpage.com" />
             <p class="cap">We fetch the page, strip the navigation, and read the copy as the pitch.</p>
+          </div>
+
+          <div class="field audience-field">
+            <label class="field-label" for="audience">Who is this for? <span class="label-opt">optional</span></label>
+            <input id="audience" type="text" maxlength="120" autocomplete="off" placeholder="e.g. housewives in Indonesia, small cafe owners in Brazil" />
+            <p class="cap" id="audienceCap">Empty: the panel below judges it. Filled in: one model call builds a custom panel of 6–8 sub-segments for that audience, with budgets in their currency.</p>
           </div>
 
           <div class="fieldrow">

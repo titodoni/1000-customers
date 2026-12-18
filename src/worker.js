@@ -1,11 +1,12 @@
 // Cloudflare Worker entry: same app, chunked fan-out so each invocation stays under
 // the Workers subrequest limit. Static UI served from the ASSETS binding.
 
-import { makeBuyers, personaText, PRESETS } from '../lib/buyers.js';
+import { makeBuyers, personaText, PRESETS, isPresetId } from '../lib/buyers.js';
 import { aggregate, fallbackVerdict } from '../lib/aggregate.js';
 import { buyerMessages, parseBuyerReply, verdictMessages } from '../lib/prompt.js';
-import { demoBuyer, demoRng } from '../lib/demo.js';
+import { demoBuyer, demoBuyerRng } from '../lib/demo.js';
 import { fetchPitch } from '../lib/fetchpitch.js';
+import { panelFor, panelGenerator, AUDIENCE_MAX } from '../lib/panel.js';
 
 const DEFAULT_BUYERS = 1000;
 const CHUNK_SIZE = 8; // Workers allows ~6 concurrent connections per host per invocation
@@ -55,12 +56,16 @@ async function chat(env, { messages, maxTokens = 160, temperature = 0.9, signal 
         await sleep(400 * (attempt + 1));
         continue;
       }
-      if (!res.ok) throw new Error(`upstream ${res.status}`);
+      if (!res.ok) {
+        const err = new Error(`upstream ${res.status}`);
+        err.noRetry = true;
+        throw err;
+      }
       const data = await res.json();
       return { content: data?.choices?.[0]?.message?.content ?? '', model: data?.model || model };
     } catch (e) {
       lastErr = e;
-      if (signal?.aborted) throw e;
+      if (signal?.aborted || e?.noRetry) throw e;
       await sleep(400 * (attempt + 1));
     } finally {
       clearTimeout(timer);
@@ -79,11 +84,16 @@ async function askBuyer(env, pitch, persona, signal) {
   return { ...parsed, model };
 }
 
-async function pool(items, limit, worker, onDone) {
+async function pool(items, limit, worker, onDone, signal) {
   let next = 0;
   let active = 0;
   await new Promise((resolve) => {
     const launch = () => {
+      if (signal?.aborted) {
+        while (next < items.length) onDone(items[next++], null, 'aborted');
+        if (active === 0) resolve();
+        return;
+      }
       while (active < limit && next < items.length) {
         const idx = next++;
         active++;
@@ -103,27 +113,39 @@ async function pool(items, limit, worker, onDone) {
 }
 
 async function handleChunk(req, env) {
-  const body = await req.json().catch(() => ({}));
-  const preset = PRESETS[body.preset] ? body.preset : 'global';
+  let body = await req.json().catch(() => null);
+  if (!body || typeof body !== 'object') body = {};
+  const preset = isPresetId(body.preset) ? body.preset : 'global';
   const count = clampInt(body.buyers ?? DEFAULT_BUYERS, 10, 2000, DEFAULT_BUYERS);
   const seed = Number.isFinite(Number(body.seed)) && body.seed > 0 ? Math.floor(Number(body.seed)) : Date.now() % 2 ** 31;
   const pitch = String(body.pitch || '').trim().slice(0, 4000);
   if (pitch.length < 20) return json({ error: 'pitch too short' }, 400);
   const chunkSize = clampInt(body.chunkSize, 1, MAX_CHUNK_SIZE, CHUNK_SIZE);
-  const chunkIndex = clampInt(body.chunkIndex, 0, 500, 0);
+  const chunkIndex = clampInt(body.chunkIndex, 0, Math.max(0, Math.ceil(count / chunkSize) - 1), 0);
   const buyerPitch = pitch.slice(0, 800);
-  const buyers = makeBuyers({ count, preset, seed }).slice(chunkIndex * chunkSize, chunkIndex * chunkSize + chunkSize);
   const mode = modeOf(env);
+
+  // Audience panel: one LLM call, cached per audience (in-flight dedup across parallel chunks).
+  let panel = null;
+  let panelInfo = null;
+  const audience = String(body.audience || '').trim().slice(0, AUDIENCE_MAX);
+  if (audience) {
+    const generate = mode === 'live' ? panelGenerator((opts) => chat(env, opts)) : null;
+    const out = await panelFor(audience, generate);
+    panel = out.fallback ? null : out.panel;
+    panelInfo = { audience: out.audience, segments: out.panel ? out.panel.segments.length : 0, fallback: out.fallback, note: out.note };
+  }
+  const buyers = makeBuyers({ count, preset, seed, panel }).slice(chunkIndex * chunkSize, chunkIndex * chunkSize + chunkSize);
 
   const enc = new TextEncoder();
   const stream = new ReadableStream({
     async start(controller) {
       const send = (obj) => controller.enqueue(enc.encode(JSON.stringify(obj) + '\n'));
-      send({ type: 'meta', mode, model: mode === 'live' ? env.NEXUS_MODEL || 'auto' : 'offline-sim', chunkIndex, chunkSize: buyers.length });
+      send({ type: 'meta', mode, model: mode === 'live' ? env.NEXUS_MODEL || 'auto' : 'offline-sim', chunkIndex, chunkSize: buyers.length, ...(panelInfo ? { panel: panelInfo } : {}) });
       try {
         if (mode === 'demo') {
-          const r = demoRng(seed + chunkIndex);
-          for (const b of buyers) send({ type: 'buyer', ...demoBuyer(b, r) });
+          // per-buyer RNG: identical answers regardless of chunk size / chunk index
+          for (const b of buyers) send({ type: 'buyer', ...demoBuyer(b, demoBuyerRng(seed, b.i)) });
         } else {
           const runOne = async (b) => ({
             ...(await askBuyer(env, buyerPitch, personaText(b), req.signal)),
@@ -138,6 +160,7 @@ async function handleChunk(req, env) {
           let pending = buyers;
           let lastErrors = [];
           for (let pass = 0; pass < 3 && pending.length; pass++) {
+            if (req.signal?.aborted) break;
             const failed = [];
             await pool(
               pending,
@@ -147,9 +170,11 @@ async function handleChunk(req, env) {
                 if (r) send({ type: 'buyer', i: b.i, ...r });
                 else failed.push({ b, err });
               },
+              req.signal,
             );
             lastErrors = failed;
             pending = failed.map((f) => f.b);
+            if (req.signal?.aborted) { pending = []; lastErrors = []; break; }
             if (pending.length) await sleep(500 * (pass + 1));
           }
           for (const f of lastErrors) send({ type: 'fail', i: f.b.i, error: f.err });
@@ -171,8 +196,28 @@ async function handleChunk(req, env) {
   });
 }
 
+async function handlePanel(req, env) {
+  let body = await req.json().catch(() => null);
+  if (!body || typeof body !== 'object') body = {};
+  const audience = String(body.audience || '').trim().slice(0, AUDIENCE_MAX);
+  if (audience.length < 2) return json({ error: 'audience too short' }, 400);
+  const generate = modeOf(env) === 'live' ? panelGenerator((opts) => chat(env, opts)) : null;
+  try {
+    return json(await panelFor(audience, generate));
+  } catch {
+    return json({
+      audience,
+      panel: null,
+      fallback: true,
+      cached: false,
+      note: `Could not build a panel for “${audience}” — the preset panel was used instead.`,
+    });
+  }
+}
+
 async function handlePitch(req) {
-  const body = await req.json().catch(() => ({}));
+  let body = await req.json().catch(() => null);
+  if (!body || typeof body !== 'object') body = {};
   try {
     const pitch = await fetchPitch(String(body.url || '').trim());
     return json({ pitch });
@@ -182,9 +227,10 @@ async function handlePitch(req) {
 }
 
 async function handleVerdict(req, env) {
-  const body = await req.json().catch(() => ({}));
+  let body = await req.json().catch(() => null);
+  if (!body || typeof body !== 'object') body = {};
   const stats = body.stats;
-  if (!stats || !stats.total) return json({ error: 'no stats' }, 400);
+  if (!stats || !stats.total || !Array.isArray(stats.bySegment) || !Array.isArray(stats.objections)) return json({ error: 'no stats' }, 400);
   let verdict = fallbackVerdict(stats);
   if (modeOf(env) === 'live') {
     try {
@@ -201,6 +247,7 @@ export default {
     const url = new URL(req.url);
     try {
       if (url.pathname === '/api/health') {
+        if (req.method !== 'GET') return json({ error: 'method not allowed' }, 405);
         return json({
           ok: true,
           mode: modeOf(env),
@@ -212,9 +259,11 @@ export default {
           presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, blurb: p.blurb })),
         });
       }
-      if (req.method === 'POST' && url.pathname === '/api/chunk') return handleChunk(req, env);
-      if (req.method === 'POST' && url.pathname === '/api/pitch') return handlePitch(req);
-      if (req.method === 'POST' && url.pathname === '/api/verdict') return handleVerdict(req, env);
+      // await: without it a rejected handler promise escapes the try/catch and becomes a 500
+      if (req.method === 'POST' && url.pathname === '/api/chunk') return await handleChunk(req, env);
+      if (req.method === 'POST' && url.pathname === '/api/panel') return await handlePanel(req, env);
+      if (req.method === 'POST' && url.pathname === '/api/pitch') return await handlePitch(req);
+      if (req.method === 'POST' && url.pathname === '/api/verdict') return await handleVerdict(req, env);
       if (req.method === 'POST' && url.pathname === '/api/run') {
         return json({ error: 'Use /api/chunk on the Workers deployment (subrequest limits).' }, 400);
       }

@@ -37,6 +37,14 @@ segment. A **Stop the run** button ends it early and reports on what already lan
 Every definition is on the setup screen, so the five numbers are readable before you run anything.
 No accounts, no payments, no database. One run = one session.
 
+**Any audience, not just tech.** Fill in **Who is this for?** (e.g. "housewives in Indonesia",
+"small cafe owners in Brazil") and one model call before the swarm builds a custom panel of 6–8
+sub-segments of that audience — with roles, local-currency budgets, buy propensity and objections,
+plus a country mix. The generated panel is validated, cached per audience, and feeds the same
+persona generator, demand map, CSV and share card as the presets. Invalid output, a timeout or an
+API error falls back to the selected preset with a small note; the run never fails. Leave the field
+empty and the preset panel below judges it, unchanged.
+
 ## Run locally
 
 Requires Node 20+. Zero runtime dependencies.
@@ -71,7 +79,8 @@ The seed rebuilds the same 1,000 buyers, so a run can be reopened, argued about 
 /?pitch=CollabDeck%3A%20a%20shared%20whiteboard%20for%20remote%20design%20teams&preset=global&seed=42
 ```
 
-Add `&auto=1` to start the swarm on load.
+Add `&auto=1` to start the swarm on load. Add `&audience=housewives+in+Indonesia` to build a
+custom panel instead of a preset.
 
 ## Sanity check
 
@@ -80,12 +89,17 @@ Against a local server:
 ```bash
 curl -N -X POST localhost:8787/api/run -H 'content-type: application/json' \
   -d '{"pitch":"CollabDeck, shared whiteboard for remote design teams, $12/mo","preset":"indonesia","buyers":50}'
+
+# custom audience panel (one call, cached per normalized audience text)
+curl -N -X POST localhost:8787/api/run -H 'content-type: application/json' \
+  -d '{"pitch":"Deterjen bubuk konsentrat untuk ibu rumah tangga, aman untuk baju bayi, Rp 12.000 per bungkus","audience":"housewives in Indonesia","buyers":50}'
 ```
 
 ## How it works
 
 ```
 browser ──POST /api/pitch──▶ fetch landing page → clean pitch text
+        ──POST /api/panel──▶ audience text → validated panel (one call, cached) or preset fallback
         ──POST /api/chunk × N──▶ one batch of buyer calls per request
                                    ├─ seeded RNG → personas (segment, country, age,
                                    │               role, budget, skepticism)
@@ -142,19 +156,23 @@ no database, no migrations. `/api/run` (whole swarm in one stream) is Node-only.
 ## Repo layout
 
 ```
-server.js           zero-dep Node server: /api/run, /api/chunk, /api/pitch, /api/verdict
+server.js           zero-dep Node server: /api/run, /api/chunk, /api/panel, /api/pitch, /api/verdict
 src/worker.js       Cloudflare Worker entry with the same API surface
 lib/buyers.js       segments, countries, presets, deterministic persona generator
-lib/prompt.js       buyer/verdict prompts + strict reply parsing (shared everywhere)
+lib/panel.js        audience → generated panel: validation, cache, preset fallback
+lib/prompt.js       buyer/panel/verdict prompts + strict reply parsing (shared everywhere)
 lib/llm.js          Node Fireworks client, retries, process-wide concurrency limiter
 lib/aggregate.js    demand map aggregation: rates, medians, percentiles, objection reasons,
                     sample quotes, share text (also runs in the browser)
 lib/demo.js         offline demo swarm
 lib/fetchpitch.js   landing page URL → clean pitch text
+tests/              node --test: panel validation, persona generation, caching, fallback
 public/             true-black UI, one screen per state (vanilla JS, no build step)
 public/charts.js    small SVG chart helper (bars, ticks, labels) for the price histogram
 public/card.js      canvas-rendered shareable result card
 ```
+
+Run the tests with `npm test`.
 
 ## License
 

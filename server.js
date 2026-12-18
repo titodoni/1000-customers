@@ -8,11 +8,12 @@ import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { loadEnv } from './lib/env.js';
-import { makeBuyers, personaText, PRESETS } from './lib/buyers.js';
-import { askBuyer, verdictLine, pool, hasKey, config } from './lib/llm.js';
+import { makeBuyers, personaText, PRESETS, isPresetId } from './lib/buyers.js';
+import { askBuyer, verdictLine, pool, hasKey, config, chat } from './lib/llm.js';
 import { aggregate, fallbackVerdict, shareText } from './lib/aggregate.js';
-import { demoBuyer, demoRng } from './lib/demo.js';
+import { demoBuyer, demoBuyerRng, demoRng } from './lib/demo.js';
 import { fetchPitch } from './lib/fetchpitch.js';
+import { panelFor, panelGenerator, AUDIENCE_MAX } from './lib/panel.js';
 
 loadEnv();
 
@@ -77,15 +78,20 @@ function readJson(req) {
     req.on('data', (c) => {
       size += c.length;
       if (size > MAX_BODY) {
-        reject(new Error('body too large'));
-        req.destroy();
+        // reject cleanly (413) instead of destroying the socket mid-request
+        const err = new Error('request body too large');
+        err.status = 413;
+        reject(err);
+        req.removeAllListeners('data');
+        req.removeAllListeners('end');
         return;
       }
       chunks.push(c);
     });
     req.on('end', () => {
       try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}'));
+        const v = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}');
+        resolve(v && typeof v === 'object' ? v : {});
       } catch {
         reject(new Error('invalid JSON body'));
       }
@@ -96,8 +102,22 @@ function readJson(req) {
 
 const mode = () => (process.env.DEMO === '1' || !hasKey() ? 'demo' : 'live');
 
+// Resolve the audience panel. Generate only in live mode; demo mode falls back to
+// the preset immediately (no key = no panel call, per the never-fail rule).
+const panelGen = () => (mode() === 'live' ? panelGenerator(chat) : null);
+
+async function resolvePanel(audience) {
+  const trimmed = String(audience || '').trim().slice(0, AUDIENCE_MAX);
+  if (!trimmed) return { panel: null, info: null };
+  const out = await panelFor(trimmed, panelGen());
+  return {
+    panel: out.fallback ? null : out.panel,
+    info: { audience: out.audience, segments: out.panel ? out.panel.segments.length : 0, fallback: out.fallback, note: out.note },
+  };
+}
+
 function runParams(body) {
-  const preset = PRESETS[body.preset] ? body.preset : 'global';
+  const preset = isPresetId(body.preset) ? body.preset : 'global';
   const count = clampInt(body.buyers ?? DEFAULT_BUYERS, 10, 2000, DEFAULT_BUYERS);
   const seed = Number.isFinite(Number(body.seed)) && body.seed > 0 ? Math.floor(Number(body.seed)) : Date.now() % 2 ** 31;
   return { preset, count, seed };
@@ -105,7 +125,14 @@ function runParams(body) {
 
 // POST /api/chunk — one slice of the swarm, streamed as NDJSON (used by the browser).
 async function handleChunk(req, res) {
-  const body = await readJson(req);
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    res.writeHead(e.status || 400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+    return;
+  }
   const { preset, count, seed } = runParams(body);
   const pitch = String(body.pitch || '').trim().slice(0, 4000);
   if (pitch.length < 20) {
@@ -116,8 +143,9 @@ async function handleChunk(req, res) {
   // buyers only need the core value prop; keeps 1000 calls inside token-rate limits
   const buyerPitch = pitch.slice(0, 800);
   const chunkSize = clampInt(body.chunkSize, 1, 200, 40);
-  const chunkIndex = clampInt(body.chunkIndex, 0, 500, 0);
-  const buyers = makeBuyers({ count, preset, seed }).slice(chunkIndex * chunkSize, chunkIndex * chunkSize + chunkSize);
+  const chunkIndex = clampInt(body.chunkIndex, 0, Math.max(0, Math.ceil(count / chunkSize) - 1), 0);
+  const { panel, info: panelInfo } = await resolvePanel(body.audience);
+  const buyers = makeBuyers({ count, preset, seed, panel }).slice(chunkIndex * chunkSize, chunkIndex * chunkSize + chunkSize);
 
   res.writeHead(200, {
     'content-type': 'application/x-ndjson; charset=utf-8',
@@ -126,14 +154,14 @@ async function handleChunk(req, res) {
   });
   const send = (obj) => res.write(JSON.stringify(obj) + '\n');
   const m = mode();
-  send({ type: 'meta', mode: m, model: m === 'live' ? config().model : 'offline-sim', chunkIndex, chunkSize: buyers.length });
+  send({ type: 'meta', mode: m, model: m === 'live' ? config().model : 'offline-sim', chunkIndex, chunkSize: buyers.length, ...(panelInfo ? { panel: panelInfo } : {}) });
 
   try {
     if (m === 'demo') {
-      const r = demoRng(seed + chunkIndex);
-      for (const b of buyers) send({ type: 'buyer', ...demoBuyer(b, r) });
+      // per-buyer RNG: identical answers regardless of chunk size / completion order
+      for (const b of buyers) send({ type: 'buyer', ...demoBuyer(b, demoBuyerRng(seed, b.i)) });
     } else {
-      const signal = AbortSignal.any([reqAbortSignal(req), AbortSignal.timeout(5 * 60 * 1000)]);
+      const signal = AbortSignal.any([reqAbortSignal(req, res), AbortSignal.timeout(5 * 60 * 1000)]);
       await pool(
         buyers,
         Math.min(config().concurrency, buyers.length || 1),
@@ -150,6 +178,7 @@ async function handleChunk(req, res) {
           if (r.ok) send({ type: 'buyer', i: b.i, ...r.value });
           else send({ type: 'fail', i: b.i, error: r.error });
         },
+        signal,
       );
     }
     send({ type: 'chunkdone', chunkIndex });
@@ -166,11 +195,12 @@ async function handleRun(req, res) {
   try {
     body = await readJson(req);
   } catch (e) {
-    res.writeHead(400, { 'content-type': 'application/json' });
+    body = null;
+    res.writeHead(e.status || 400, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: e.message }));
     return;
   }
-  const { preset, count, seed } = runParams(body);
+  const { preset, count, seed } = runParams(body || {});
   const url = String(body.url || '').trim();
   let pitch = String(body.pitch || '').trim().slice(0, 6000);
 
@@ -179,9 +209,11 @@ async function handleRun(req, res) {
     'cache-control': 'no-cache, no-transform',
     'x-accel-buffering': 'no',
   });
-  const send = (obj) => res.write(JSON.stringify(obj) + '\n');
+  const send = (obj) => {
+    if (!closed.value) res.write(JSON.stringify(obj) + '\n');
+  };
   const closed = { value: false };
-  req.on('close', () => { closed.value = true; });
+  res.on('close', () => { closed.value = !res.writableEnded; });
 
   try {
     if (url) {
@@ -201,7 +233,12 @@ async function handleRun(req, res) {
     pitch = pitch.slice(0, 4000);
 
     const m = mode();
-    const buyers = makeBuyers({ count, preset, seed });
+    if (String(body.audience || '').trim()) {
+      send({ type: 'status', msg: `Building a panel for “${String(body.audience).trim().slice(0, AUDIENCE_MAX)}”…` });
+    }
+    const { panel, info: panelInfo } = await resolvePanel(body.audience);
+    if (panelInfo) send({ type: panelInfo.fallback ? 'warn' : 'status', msg: panelInfo.note });
+    const buyers = makeBuyers({ count, preset, seed, panel });
     send({ type: 'run', total: count, seed, preset, mode: m, model: m === 'live' ? config().model : 'offline-sim' });
 
     const results = new Array(count);
@@ -214,14 +251,15 @@ async function handleRun(req, res) {
     };
 
     if (m === 'demo') {
-      const r = demoRng(seed);
+      const r = demoRng(seed); // pacing only — answers use the per-buyer RNG
+      const pacingSignal = reqAbortSignal(req, res);
       // paced so the counter visibly climbs (~12s for 1000) — good for the demo video
       await pool(buyers, Math.min(24, Math.max(6, Math.ceil(count / 40))), async (b) => {
-        await new Promise((resolve) => setTimeout(resolve, 80 + Math.floor(r() * 380)));
-        return demoBuyer(b, r);
-      }, onDone);
+        await sleep(80 + Math.floor(r() * 380), pacingSignal);
+        return demoBuyer(b, demoBuyerRng(seed, b.i));
+      }, onDone, pacingSignal);
     } else {
-      const signal = AbortSignal.any([reqAbortSignal(req), AbortSignal.timeout(10 * 60 * 1000)]);
+      const signal = AbortSignal.any([reqAbortSignal(req, res), AbortSignal.timeout(10 * 60 * 1000)]);
       await pool(
         buyers,
         config().concurrency,
@@ -230,8 +268,12 @@ async function handleRun(req, res) {
           segmentName: b.segmentName,
           countryName: b.countryName,
           flag: b.flag,
+          age: b.age,
+          role: b.role,
+          budget: b.budget,
         }),
         onDone,
+        signal,
       );
       if (closed.value) return;
     }
@@ -255,6 +297,39 @@ async function handleRun(req, res) {
   }
 }
 
+// POST /api/panel — audience text → generated segment panel (one LLM call, cached per audience).
+async function handlePanel(req, res) {
+  let body;
+  try {
+    body = await readJson(req);
+  } catch (e) {
+    res.writeHead(e.status || 400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: e.message }));
+    return;
+  }
+  const audience = String(body.audience || '').trim().slice(0, AUDIENCE_MAX);
+  if (audience.length < 2) {
+    res.writeHead(400, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'audience too short' }));
+    return;
+  }
+  res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
+  try {
+    const out = await panelFor(audience, panelGen());
+    res.end(JSON.stringify(out));
+  } catch (e) {
+    res.end(
+      JSON.stringify({
+        audience,
+        panel: null,
+        fallback: true,
+        cached: false,
+        note: `Could not build a panel for “${audience}” — the preset panel was used instead.`,
+      }),
+    );
+  }
+}
+
 // POST /api/pitch — landing page URL → clean pitch text.
 async function handlePitch(req, res) {
   const body = await readJson(req);
@@ -270,9 +345,9 @@ async function handlePitch(req, res) {
 
 // POST /api/verdict — aggregate stats → one verdict line.
 async function handleVerdict(req, res) {
-  const body = await readJson(req);
-  const stats = body.stats;
-  if (!stats || !stats.total) {
+  const body = await readJson(req).catch(() => null);
+  const stats = body && body.stats;
+  if (!stats || !stats.total || !Array.isArray(stats.bySegment) || !Array.isArray(stats.objections)) {
     res.writeHead(400, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: 'no stats' }));
     return;
@@ -288,10 +363,21 @@ async function handleVerdict(req, res) {
   res.end(JSON.stringify({ verdict }));
 }
 
-function reqAbortSignal(req) {
+function reqAbortSignal(req, res) {
   const c = new AbortController();
-  req.on('close', () => c.abort());
+  // fires on a premature disconnect (client closed before the response finished);
+  // a normal res.end() also emits 'close', hence the writableEnded check
+  res.on('close', () => {
+    if (!res.writableEnded) c.abort();
+  });
   return c.signal;
+}
+
+function sleep(ms, signal) {
+  return new Promise((resolve, reject) => {
+    const t = setTimeout(resolve, ms);
+    signal?.addEventListener('abort', () => { clearTimeout(t); reject(new Error('aborted')); }, { once: true });
+  });
 }
 
 const server = http.createServer(async (req, res) => {
@@ -299,6 +385,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (req.method === 'POST' && u.pathname === '/api/run') return await handleRun(req, res);
     if (req.method === 'POST' && u.pathname === '/api/chunk') return await handleChunk(req, res);
+    if (req.method === 'POST' && u.pathname === '/api/panel') return await handlePanel(req, res);
     if (req.method === 'POST' && u.pathname === '/api/pitch') return await handlePitch(req, res);
     if (req.method === 'POST' && u.pathname === '/api/verdict') return await handleVerdict(req, res);
     if (req.method === 'GET' && u.pathname === '/api/health') {
@@ -320,7 +407,7 @@ const server = http.createServer(async (req, res) => {
     res.writeHead(405).end();
   } catch (e) {
     if (!res.headersSent) {
-      res.writeHead(400, { 'content-type': 'application/json' });
+      res.writeHead(e?.status || 400, { 'content-type': 'application/json' });
       res.end(JSON.stringify({ error: e?.message || 'bad request' }));
     } else {
       res.end();
