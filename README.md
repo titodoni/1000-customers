@@ -31,8 +31,10 @@ segment. A **Stop the run** button ends it early and reports on what already lan
 - **What they would pay**: willingness-to-pay histogram with the sweet spot marked, plus the
   bottom quarter, median, top quarter and top decile
 - **In their words**: sample reactions from buyers who said yes and from those who passed
-- **Export CSV** of all 1,000 buyer rows (persona, reaction, objection, would pay, would buy)
-- **Share card** (1200×630 PNG) and a copyable text summary
+- **Export CSV** of every buyer row (persona, reaction, objection, would pay, would sign up)
+- **Share card** (1200×630 PNG, previewed in-app) and a copyable text summary with a re-run link
+- **Compare variant**: run B on the exact same 1,000 personas (same seed + panel) and read the
+  delta — would-sign-up, median pay, top objection, best segment
 
 Every definition is on the setup screen, so the five numbers are readable before you run anything.
 No accounts, no payments, no database. One run = one session.

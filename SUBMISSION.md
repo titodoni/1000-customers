@@ -30,6 +30,9 @@ WHAT IT DOES
   sub-segments of any audience (e.g. "housewives in Indonesia", budgets in IDR) with
   a country mix; validated against the segment schema, cached per audience, falls back
   to the preset panel with a note on failure.
+- Compare variant: snapshot run A, edit one thing (price, headline, offer), run B on the
+  exact same 1,000 personas (same seed + panel); report shows the delta strip — would
+  sign up, median pay, top objection, best segment.
 - 1000 parallel buyer agents: one fast open-weight chat completion per buyer, JSON-only
   (reaction, objection, objection tag, willingness to pay, buy/pass). Personas are
   deterministic from a run seed: segment, country, age, role, budget, skepticism.
@@ -140,7 +143,8 @@ Then confirm the remote check goes green in the form.
 3. `0:12` Counter climbing, reactions streaming: read one Would sign up and one Passed aloud.
 4. `0:35` Results land: verdict line, segment bars, country bars; open "Nexus Auto routing
    details" — the model mix that answered this run.
-5. `0:48` Objections + price curve + sweet spot.
+5. `0:48` Objections + price curve + sweet spot. (Optional if time: **Compare variant** →
+   change price → same 1,000 personas, delta strip.)
 6. `0:55` **Share card** → preview → Download PNG. End line: "No accounts, no database.
    Just demand, before you ship."
 

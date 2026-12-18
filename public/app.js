@@ -418,7 +418,7 @@ async function start() {
             mode = ev.mode;
             if (ev.mode === 'live') {
               state.model = ev.model || state.model;
-              $('runHead').textContent = `${state.model} is interviewing ${total.toLocaleString()} buyers in parallel.`;
+              $('runHead').textContent = `${state.model === 'auto' ? 'Nexus Auto' : state.model} is interviewing ${total.toLocaleString()} buyers in parallel.`;
             }
             // defensive: the panel can also fall back per batch (cache miss on the server)
             if (ev.panel && ev.panel.fallback && !state.panelFallbackShown) {
