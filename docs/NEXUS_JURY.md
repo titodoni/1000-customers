@@ -8,13 +8,13 @@
 
 ## 1. Where Nexus Auto sits in the pipeline
 
-Every model call in the product goes through the Fireworks OpenAI-compatible endpoint with
-`model: "auto"` (Nexus Auto router). Nothing is pinned to a single model.
+- Every model call in the product goes through the Fireworks OpenAI-compatible endpoint with
+  `model: "auto"` (Nexus Auto router). Nothing is pinned to a single model.
 
 | Call | Count per 1000-buyer run | Shape | Routed? |
 | --- | --- | --- | --- |
 | Buyer reaction | 1,000 | system + persona + pitch → ~100-token minified JSON | yes, per call |
-| Audience panel (optional) | 1 | audience text → 6–8 sub-segments + country mix JSON (~2k tokens) | yes |
+| Audience panel (auto from pitch, or typed audience) | 1 | pitch/audience → 6–8 sub-segments + country mix JSON (~2k tokens) | yes |
 | Verdict line | 1 | aggregate stats → one 140-char sentence | yes |
 
 A full run = **1,002 independent routing decisions**. Each response carries the model id that
@@ -46,8 +46,8 @@ live on the run the judge is looking at.
   gives the panel more than one "voice" — and the report shows exactly which models answered.
 - **Failures are handled around the router:** retries with `Retry-After`/exponential backoff on
   429/5xx, fail-fast on 4xx, process-wide concurrency limiter, strict JSON parsing with tag
-  validation, and a schema-validated panel call that falls back to preset panels if the model
-  returns garbage or times out — a panel-generation failure never fails a run.
+  validation, and a schema-validated panel call that falls back to a neutral general-consumer
+  panel if the model returns garbage or times out — a panel-generation failure never fails a run.
 - **Determinism is scoped honestly:** the seed fixes *who* answers (1,000 personas: segment,
   country, age, role, budget, skepticism) and the offline demo answers. In live mode the answers
   come from the routed models, so the same seed reproduces the same panel of people, not the

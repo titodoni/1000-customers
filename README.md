@@ -2,7 +2,7 @@
 
 Paste a landing page URL or product pitch. **1000 simulated buyers** from real segments and
 countries react in parallel on Fireworks open-weight models (Nexus Auto). A demand map comes
-out in under a minute — before you ship.
+out in about a minute — before you ship.
 
 **Live:** https://1000-customers.tito81.workers.dev
 
