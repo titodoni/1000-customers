@@ -16,6 +16,47 @@ const CONCURRENCY = 8;
 const json = (obj, status = 200) =>
   new Response(JSON.stringify(obj), { status, headers: { 'content-type': 'application/json' } });
 
+const MAX_BODY = 1 << 20;
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX = 120;
+const PAID_RATE_MAX = 12;
+const rateBuckets = new Map();
+
+function rateCheck(ip, paid) {
+  const now = Date.now();
+  let b = rateBuckets.get(ip);
+  if (!b || now - b.start > RATE_WINDOW_MS) {
+    b = { start: now, count: 0, paid: 0 };
+    rateBuckets.set(ip, b);
+    if (rateBuckets.size > 5000) {
+      for (const [k, v] of rateBuckets) if (now - v.start > RATE_WINDOW_MS) rateBuckets.delete(k);
+    }
+  }
+  b.count++;
+  if (paid) b.paid++;
+  if (b.count > RATE_MAX) return 'Too many requests — try again in a minute';
+  if (paid && b.paid > PAID_RATE_MAX) return 'Too many panel or whole-run requests — try again in a minute';
+  return null;
+}
+
+async function readJson(req) {
+  const len = Number(req.headers.get('content-length') || 0);
+  if (len > MAX_BODY) return { error: 'request body too large', status: 413 };
+  let text = '';
+  try {
+    text = await req.text();
+  } catch {
+    return { error: 'invalid JSON body', status: 400 };
+  }
+  if (text.length > MAX_BODY) return { error: 'request body too large', status: 413 };
+  try {
+    const v = JSON.parse(text || '{}');
+    return { body: v && typeof v === 'object' ? v : {} };
+  } catch {
+    return { error: 'invalid JSON body', status: 400 };
+  }
+}
+
 const modeOf = (env) => (!env.FIREWORKS_API_KEY ? 'demo' : 'live');
 
 function clampInt(v, min, max, dflt) {
@@ -112,9 +153,7 @@ async function pool(items, limit, worker, onDone, signal) {
   });
 }
 
-async function handleChunk(req, env) {
-  let body = await req.json().catch(() => null);
-  if (!body || typeof body !== 'object') body = {};
+async function handleChunk(req, env, body) {
   const preset = isPresetId(body.preset) ? body.preset : 'global';
   const count = clampInt(body.buyers ?? DEFAULT_BUYERS, 10, 2000, DEFAULT_BUYERS);
   const seed = Number.isFinite(Number(body.seed)) && body.seed > 0 ? Math.floor(Number(body.seed)) : Date.now() % 2 ** 31;
@@ -205,9 +244,7 @@ async function handleChunk(req, env) {
   });
 }
 
-async function handlePanel(req, env) {
-  let body = await req.json().catch(() => null);
-  if (!body || typeof body !== 'object') body = {};
+async function handlePanel(req, env, body) {
   const audience = String(body.audience || '').trim().slice(0, AUDIENCE_MAX);
   if (audience.length < 2) return json({ error: 'audience too short' }, 400);
   if (modeOf(env) !== 'live') {
@@ -233,9 +270,7 @@ async function handlePanel(req, env) {
   }
 }
 
-async function handlePitch(req) {
-  let body = await req.json().catch(() => null);
-  if (!body || typeof body !== 'object') body = {};
+async function handlePitch(req, body) {
   try {
     const pitch = await fetchPitch(String(body.url || '').trim());
     return json({ pitch });
@@ -244,9 +279,7 @@ async function handlePitch(req) {
   }
 }
 
-async function handleVerdict(req, env) {
-  let body = await req.json().catch(() => null);
-  if (!body || typeof body !== 'object') body = {};
+async function handleVerdict(req, env, body) {
   const stats = body.stats;
   if (!stats || !stats.total || !Array.isArray(stats.bySegment) || !Array.isArray(stats.objections)) return json({ error: 'no stats' }, 400);
   let verdict = fallbackVerdict(stats);
@@ -264,6 +297,9 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     try {
+      if (url.pathname.startsWith('/api/')) {
+        if (req.method !== 'GET' && req.method !== 'POST') return json({ error: 'method not allowed' }, 405);
+      }
       if (url.pathname === '/api/health') {
         if (req.method !== 'GET') return json({ error: 'method not allowed' }, 405);
         return json({
@@ -277,13 +313,26 @@ export default {
           presets: Object.entries(PRESETS).map(([id, p]) => ({ id, label: p.label, blurb: p.blurb })),
         });
       }
-      // await: without it a rejected handler promise escapes the try/catch and becomes a 500
-      if (req.method === 'POST' && url.pathname === '/api/chunk') return await handleChunk(req, env);
-      if (req.method === 'POST' && url.pathname === '/api/panel') return await handlePanel(req, env);
-      if (req.method === 'POST' && url.pathname === '/api/pitch') return await handlePitch(req);
-      if (req.method === 'POST' && url.pathname === '/api/verdict') return await handleVerdict(req, env);
-      if (req.method === 'POST' && url.pathname === '/api/run') {
-        return json({ error: 'Use /api/chunk on the Workers deployment (subrequest limits).' }, 400);
+      if (req.method === 'POST' && url.pathname.startsWith('/api/')) {
+        const origin = req.headers.get('origin');
+        if (origin) {
+          let ok = false;
+          try { ok = new URL(origin).host === url.host; } catch { ok = false; }
+          if (!ok) return json({ error: 'cross-origin requests are not allowed' }, 403);
+        }
+        const paid = url.pathname === '/api/panel';
+        const limited = rateCheck(req.headers.get('cf-connecting-ip') || 'unknown', paid);
+        if (limited) return json({ error: limited }, 429);
+        // await: without it a rejected handler promise escapes the try/catch and becomes a 500
+        if (url.pathname === '/api/run') {
+          return json({ error: 'Use /api/chunk on the Workers deployment (subrequest limits).' }, 400);
+        }
+        const parsed = await readJson(req);
+        if (parsed.error) return json({ error: parsed.error }, parsed.status);
+        if (url.pathname === '/api/chunk') return await handleChunk(req, env, parsed.body);
+        if (url.pathname === '/api/panel') return await handlePanel(req, env, parsed.body);
+        if (url.pathname === '/api/pitch') return await handlePitch(req, parsed.body);
+        if (url.pathname === '/api/verdict') return await handleVerdict(req, env, parsed.body);
       }
       return env.ASSETS.fetch(req);
     } catch (e) {

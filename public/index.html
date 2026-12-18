@@ -5,7 +5,19 @@
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>1000 Customers Before You Ship: demand read before you build</title>
   <meta name="description" content="Paste a pitch or landing page. 1,000 simulated buyers react in parallel and you get a demand read: how many would sign up, what they would pay, and what blocks the rest." />
-  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23000'/%3E%3Ctext x='32' y='45' font-size='30' text-anchor='middle' fill='%23ff6b2c' font-family='Inter,system-ui,sans-serif' font-weight='600'%3E1k%3C/text%3E%3C/svg%3E" />
+  <meta name="theme-color" content="#000000" />
+  <meta property="og:type" content="website" />
+  <meta property="og:title" content="1000 Customers Before You Ship" />
+  <meta property="og:description" content="Paste a pitch. 1,000 simulated buyers tell you if it would sell — in about a minute." />
+  <meta property="og:url" content="https://1000-customers.tito81.workers.dev/" />
+  <meta property="og:image" content="https://1000-customers.tito81.workers.dev/og.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="1000 Customers Before You Ship" />
+  <meta name="twitter:description" content="Paste a pitch. 1,000 simulated buyers tell you if it would sell — in about a minute." />
+  <meta name="twitter:image" content="https://1000-customers.tito81.workers.dev/og.png" />
+  <link rel="icon" type="image/svg+xml" href="/logo.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -245,6 +257,17 @@
     <span>A simulated panel, not real customers · open-weight inference on Nexus Auto · MIT licensed</span>
     <span id="footRun"></span>
   </footer>
+
+  <div id="cardModal" class="modal" hidden role="dialog" aria-modal="true" aria-labelledby="cardTitle">
+    <div class="modal-box">
+      <h2 id="cardTitle" class="sr-only">Share card preview</h2>
+      <canvas id="cardCanvas" width="1200" height="630"></canvas>
+      <div class="modal-actions">
+        <button type="button" class="primary" id="cardDownload">Download PNG</button>
+        <button type="button" class="ghost" id="cardClose">Close</button>
+      </div>
+    </div>
+  </div>
 
   <script src="/charts.js"></script>
   <script src="/card.js"></script>

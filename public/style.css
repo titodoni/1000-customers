@@ -63,11 +63,11 @@ main.wrap { padding: 22px 0 28px; }
 .topbar-in { height: 48px; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: inherit; }
 .mark {
-  font: 600 15px/1 var(--font); color: var(--accent);
+  font: 600 15px/1 var(--font); color: #000;
   letter-spacing: -0.02em;
   display: inline-flex; align-items: center; justify-content: center;
   width: 28px; height: 28px; border-radius: 8px;
-  background: var(--accent-soft);
+  background: var(--accent);
 }
 .brand-name { font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
 .brand-thin { color: var(--faint); font-weight: 400; margin-left: 6px; }
@@ -182,6 +182,12 @@ textarea:focus, input:focus, select:focus { border-color: var(--accent); outline
 .readout-sub { font-size: 12.5px; color: var(--faint); }
 .formfoot { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-top: auto; padding-top: 18px; }
 .formfoot .cap { margin: 0; }
+
+.modal { position: fixed; inset: 0; z-index: 20; background: rgba(0, 0, 0, 0.78); display: flex; align-items: center; justify-content: center; padding: 20px; }
+.modal[hidden] { display: none; }
+.modal-box { width: min(920px, 100%); display: flex; flex-direction: column; gap: 14px; }
+.modal-box canvas { width: 100%; height: auto; display: block; border-radius: 14px; border: 1px solid var(--border); }
+.modal-actions { display: flex; gap: 10px; justify-content: flex-end; }
 
 .deflist { margin: 10px 0 0; flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: 2px; }
 .deflist > div { padding: 9px 0; border-top: 0; }

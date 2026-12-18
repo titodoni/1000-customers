@@ -7,6 +7,7 @@ import { readFile, stat } from 'node:fs/promises';
 import { createReadStream } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { lookup as dnsLookup } from 'node:dns/promises';
 import { loadEnv } from './lib/env.js';
 import { makeBuyers, personaText, PRESETS, isPresetId } from './lib/buyers.js';
 import { askBuyer, verdictLine, pool, hasKey, config, chat } from './lib/llm.js';
@@ -101,6 +102,46 @@ function readJson(req) {
 }
 
 const mode = () => (process.env.DEMO === '1' || !hasKey() ? 'demo' : 'live');
+
+// DNS-aware pitch fetch: block hostnames that resolve to private/loopback addresses.
+const resolveHost = async (host) => (await dnsLookup(host, { all: true, verbatim: true })).map((r) => r.address);
+const fetchPitchSafe = (url) => fetchPitch(url, 8000, { lookup: resolveHost });
+
+// Abuse guard: per-IP fixed-window limits. A full 1000-buyer run is ~28 requests;
+// panel generation and whole-swarm runs are paid LLM calls, so they get a tighter bucket.
+const RATE_WINDOW_MS = 60_000;
+const RATE_MAX = 120;
+const PAID_RATE_MAX = 12;
+const rateBuckets = new Map();
+
+function rateCheck(ip, paid) {
+  const now = Date.now();
+  let b = rateBuckets.get(ip);
+  if (!b || now - b.start > RATE_WINDOW_MS) {
+    b = { start: now, count: 0, paid: 0 };
+    rateBuckets.set(ip, b);
+    if (rateBuckets.size > 5000) {
+      for (const [k, v] of rateBuckets) if (now - v.start > RATE_WINDOW_MS) rateBuckets.delete(k);
+    }
+  }
+  b.count++;
+  if (paid) b.paid++;
+  if (b.count > RATE_MAX) return 'Too many requests — try again in a minute';
+  if (paid && b.paid > PAID_RATE_MAX) return 'Too many panel or whole-run requests — try again in a minute';
+  return null;
+}
+
+// Browsers send Origin on cross-site POSTs; reject any origin that is not this host.
+// Requests without Origin (curl, server-side) pass through.
+function originAllowed(req) {
+  const origin = req.headers.origin;
+  if (!origin) return true;
+  try {
+    return new URL(origin).host === req.headers.host;
+  } catch {
+    return false;
+  }
+}
 
 // Resolve the audience panel. Generate only in live mode; demo mode falls back to
 // the preset immediately (no key = no panel call, per the never-fail rule).
@@ -231,7 +272,7 @@ async function handleRun(req, res) {
     if (url) {
       send({ type: 'status', msg: `Fetching ${url} …` });
       try {
-        const page = await fetchPitch(url);
+        const page = await fetchPitchSafe(url);
         pitch = pitch ? `${pitch}\n\n--- Landing page ${url} ---\n${page}` : page;
       } catch (e) {
         send({ type: 'warn', msg: `Could not fetch URL (${e.message}). Using pitch text only.` });
@@ -359,7 +400,7 @@ async function handlePanel(req, res) {
 async function handlePitch(req, res) {
   const body = await readJson(req);
   try {
-    const pitch = await fetchPitch(String(body.url || '').trim());
+    const pitch = await fetchPitchSafe(String(body.url || '').trim());
     res.writeHead(200, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ pitch }));
   } catch (e) {
@@ -408,6 +449,20 @@ function sleep(ms, signal) {
 const server = http.createServer(async (req, res) => {
   const u = new URL(req.url, 'http://localhost');
   try {
+    if (req.method === 'POST' && u.pathname.startsWith('/api/')) {
+      if (!originAllowed(req)) {
+        res.writeHead(403, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: 'cross-origin requests are not allowed' }));
+        return;
+      }
+      const paid = u.pathname === '/api/panel' || u.pathname === '/api/run';
+      const limited = rateCheck(req.socket.remoteAddress || 'unknown', paid);
+      if (limited) {
+        res.writeHead(429, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: limited }));
+        return;
+      }
+    }
     if (req.method === 'POST' && u.pathname === '/api/run') return await handleRun(req, res);
     if (req.method === 'POST' && u.pathname === '/api/chunk') return await handleChunk(req, res);
     if (req.method === 'POST' && u.pathname === '/api/panel') return await handlePanel(req, res);

@@ -2,9 +2,9 @@
 // Shareable 1200x630 result card, rendered client-side on canvas.
 // Same look as the screen: flat black ground, elevation by lightness, one orange data hue.
 
-function renderCard(stats, shareText, mode, meta = {}) {
+function renderCard(stats, shareText, mode, meta = {}, target = null) {
   const W = 1200, H = 630;
-  const c = document.createElement('canvas');
+  const c = target || document.createElement('canvas');
   c.width = W; c.height = H;
   const g = c.getContext('2d');
 
@@ -93,6 +93,10 @@ function renderCard(stats, shareText, mode, meta = {}) {
   g.fillText(meta.host || location.host || '1000-customers.tito81.workers.dev', W - 48, H - 40);
   g.textAlign = 'left';
 
+  return c;
+}
+
+function downloadCard(c) {
   c.toBlob((blob) => {
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);

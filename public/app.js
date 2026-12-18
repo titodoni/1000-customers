@@ -177,16 +177,33 @@ $('copyBtn').addEventListener('click', async () => {
   }
 });
 $('csvBtn').addEventListener('click', exportCsv);
+let cardCanvasEl = null;
 $('cardBtn').addEventListener('click', () => {
-  if (state.results) {
-    renderCard(state.results, state.shareText, state.mode, {
-      pitch: state.pitch,
-      seed: state.seed,
-      stopped: state.stopped,
-      host: location.host,
-    });
-  }
+  if (!state.results) return;
+  cardCanvasEl = renderCard(
+    state.results,
+    state.shareText,
+    state.mode,
+    { pitch: state.pitch, seed: state.seed, stopped: state.stopped, host: location.host },
+    $('cardCanvas'),
+  );
+  $('cardModal').hidden = false;
+  $('cardDownload').focus();
 });
+$('cardDownload').addEventListener('click', () => {
+  if (cardCanvasEl) downloadCard(cardCanvasEl);
+});
+$('cardClose').addEventListener('click', closeCardModal);
+$('cardModal').addEventListener('click', (e) => {
+  if (e.target === $('cardModal')) closeCardModal();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && !$('cardModal').hidden) closeCardModal();
+});
+function closeCardModal() {
+  $('cardModal').hidden = true;
+  $('cardBtn').focus();
+}
 
 /* ── run ──────────────────────────────────────────────────────────────── */
 
@@ -452,7 +469,11 @@ async function start() {
     }
 
     state.pitch = pitch.replace(/\s+/g, ' ').trim().slice(0, 220);
-    state.shareText = shareText({ pitch, stats, verdict: state.verdict, seed, mode, modelMix: state.modelMix });
+    const rerun = new URLSearchParams({ pitch: pitch.slice(0, 600), seed: String(seed), preset, auto: '1' });
+    if (useAudience) rerun.set('audience', useAudience);
+    state.shareText =
+      shareText({ pitch, stats, verdict: state.verdict, seed, mode, modelMix: state.modelMix }) +
+      `\nRe-run: ${location.origin}/?${rerun}`;
     finish(pitch);
   } catch (e) {
     clearInterval(drain);
