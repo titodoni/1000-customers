@@ -29,6 +29,10 @@ WHAT IT DOES
 - Refine with AI: rough notes ("deterjen bubuk buat ibu-ibu, murah") → one routed call →
   precise pitch (name, who it is for, what it does, price if given; same language; no
   invented facts) with undo.
+- Default panel: Auto — from your pitch. One routed call infers the target audience from
+  the pitch and builds a 6-8 sub-segment panel with local currency/geography (a guitar app
+  gets guitar learners and music teachers, not indie hackers). Explicit presets remain as a
+  manual fallback panel.
 - Suggest from pitch: one routed call proposes 3-4 audience panels grounded in the pitch
   (geography + currency); user picks one or types their own in "Who judges it?".
 - Optional "Who judges it?" field: one model call builds a custom panel of 6-8

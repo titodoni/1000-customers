@@ -6,6 +6,7 @@ import { aggregate, fallbackVerdict, shareText } from '/lib/aggregate.js';
 
 const $ = (id) => document.getElementById(id);
 const FALLBACK_PRESETS = [
+  { id: 'auto', label: 'Auto — from your pitch', blurb: 'Built from your pitch: 6–8 sub-segments with local currency and geography.' },
   { id: 'global', label: 'Global mix', blurb: '10 segments · 21 countries' },
   { id: 'us-eu', label: 'US + Europe tech', blurb: '7 segments · 9 countries' },
   { id: 'emerging', label: 'Emerging markets', blurb: '7 segments · 9 countries' },
@@ -50,9 +51,13 @@ const audienceEl = $('audience');
 let presets = FALLBACK_PRESETS;
 
 function fillPresets(list) {
-  presets = list;
+  // "auto" (panel built from the pitch) is the default; server presets follow as explicit fallbacks
+  presets = [
+    { id: 'auto', label: 'Auto — from your pitch', blurb: 'Built from your pitch: 6–8 sub-segments with local currency and geography.' },
+    ...list.filter((p) => p.id !== 'auto'),
+  ];
   presetSel.replaceChildren(
-    ...list.map((p) => {
+    ...presets.map((p) => {
       const o = document.createElement('option');
       o.value = p.id;
       o.textContent = p.label;
@@ -468,8 +473,9 @@ async function start() {
     state.fullPitch = pitch;
     if (pitch.length > 800) toast('Long pitch — buyers judge the first 800 characters.');
 
-    // Audience panel: one call before the swarm. Empty audience keeps the preset panel.
+    // Audience panel: one call before the swarm. Empty audience + Auto = panel inferred from pitch.
     let useAudience = '';
+    let useAuto = false;
     if (audience) {
       $('feed').replaceChildren(emptyLine(`Building a custom panel for “${audience}” — one model call.`));
       waitHead(`Building a panel for “${audience}” (usually 5–20s, up to 45s)`);
@@ -497,6 +503,47 @@ async function start() {
         state.panelInfo = { audience, segments: 0, fallback: true, note: `Could not build a panel for “${audience}” — the preset panel was used instead.` };
         toast(state.panelInfo.note);
       }
+    } else if (preset === 'auto') {
+      $('feed').replaceChildren(emptyLine('Building a panel from your pitch — one model call.'));
+      waitHead('Building a panel from your pitch (usually 5–20s, up to 45s)');
+      try {
+        const pr = await fetch('/api/panel', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ auto: true, pitch }),
+          signal: state.abort.signal,
+        });
+        const pj = await pr.json();
+        stopWait();
+        if (pr.ok && pj && pj.panel && !pj.fallback) {
+          useAuto = true;
+          state.panelInfo = {
+            auto: true,
+            audience: pj.audience || pj.panel.audience || '',
+            segments: pj.panel.segments.length,
+            fallback: false,
+            note: pj.note,
+          };
+          $('feed').replaceChildren(
+            emptyLine(`Panel ready: ${state.panelInfo.segments} sub-segments of “${state.panelInfo.audience}” (from your pitch).`),
+          );
+        } else {
+          state.panelInfo = {
+            auto: true,
+            audience: '',
+            segments: 0,
+            fallback: true,
+            note: (pj && pj.note) || 'Could not build a panel from your pitch — using the preset panel instead.',
+          };
+          toast(state.panelInfo.note);
+          $('feed').replaceChildren(emptyLine('Waiting for the first buyers to answer…'));
+        }
+      } catch (e) {
+        stopWait();
+        if (state.stopped) throw e;
+        state.panelInfo = { auto: true, audience: '', segments: 0, fallback: true, note: 'Could not build a panel from your pitch — using the preset panel instead.' };
+        toast(state.panelInfo.note);
+      }
     }
     stopWait();
     if (state.stopped) throw new Error('stopped');
@@ -508,7 +555,7 @@ async function start() {
       const res = await fetch('/api/chunk', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ pitch, preset, seed, buyers: total, chunkIndex, chunkSize, audience: useAudience }),
+        body: JSON.stringify({ pitch, preset, seed, buyers: total, chunkIndex, chunkSize, audience: useAudience, auto: useAuto }),
         signal: state.abort.signal,
       });
       if (!res.ok || !res.body) throw new Error(`batch ${chunkIndex} failed (${res.status})`);
@@ -732,7 +779,7 @@ function renderReport(s, verdict) {
     state.panelInfo
       ? state.panelInfo.fallback
         ? state.panelInfo.note
-        : `panel: ${state.panelInfo.segments} sub-segments of “${state.panelInfo.audience}”`
+        : `${state.panelInfo.auto ? 'auto panel' : 'panel'}: ${state.panelInfo.segments} sub-segments of “${state.panelInfo.audience}”`
       : '',
     mix,
     `${Math.round(state.durationMs / 1000)}s`,

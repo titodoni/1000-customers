@@ -6,7 +6,7 @@ import { aggregate, fallbackVerdict } from '../lib/aggregate.js';
 import { buyerMessages, parseBuyerReply, verdictMessages, refineMessages, parseRefineReply } from '../lib/prompt.js';
 import { demoBuyer, demoBuyerRng } from '../lib/demo.js';
 import { fetchPitch } from '../lib/fetchpitch.js';
-import { panelFor, panelGenerator, audienceSuggestFor, audienceSuggester, AUDIENCE_MAX } from '../lib/panel.js';
+import { panelFor, panelGenerator, autoPanelFor, autoPanelGenerator, audienceSuggestFor, audienceSuggester, AUDIENCE_MAX } from '../lib/panel.js';
 
 const DEFAULT_BUYERS = 1000;
 const CHUNK_SIZE = 8; // Workers allows ~6 concurrent connections per host per invocation
@@ -182,6 +182,21 @@ async function handleChunk(req, env, body) {
       panel = out.fallback ? null : out.panel;
       panelInfo = { audience: out.audience, segments: out.panel ? out.panel.segments.length : 0, fallback: out.fallback, note: out.note };
     }
+  } else if (body.auto === true) {
+    if (mode !== 'live') {
+      panelInfo = {
+        auto: true,
+        audience: '',
+        segments: 0,
+        fallback: true,
+        demo: true,
+        note: 'Offline demo mode — auto panels need a live API key. Using the preset panel instead.',
+      };
+    } else {
+      const out = await autoPanelFor(pitch, autoPanelGenerator((opts) => chat(env, opts)));
+      panel = out.fallback ? null : out.panel;
+      panelInfo = { auto: true, audience: out.panel?.audience || '', segments: out.panel ? out.panel.segments.length : 0, fallback: out.fallback, note: out.note };
+    }
   }
   const buyers = makeBuyers({ count, preset, seed, panel }).slice(chunkIndex * chunkSize, chunkIndex * chunkSize + chunkSize);
 
@@ -246,6 +261,22 @@ async function handleChunk(req, env, body) {
 
 async function handlePanel(req, env, body) {
   const audience = String(body.audience || '').trim().slice(0, AUDIENCE_MAX);
+  if (body.auto === true && !audience) {
+    const pitch = String(body.pitch || '').trim().slice(0, 2000);
+    if (pitch.length < 20) return json({ error: 'pitch too short' }, 400);
+    if (modeOf(env) !== 'live') {
+      return json({
+        auto: true,
+        audience: '',
+        panel: null,
+        fallback: true,
+        cached: false,
+        demo: true,
+        note: 'Offline demo mode — auto panels need a live API key. Using the preset panel instead.',
+      });
+    }
+    return json({ auto: true, ...(await autoPanelFor(pitch, autoPanelGenerator((opts) => chat(env, opts)))) });
+  }
   if (audience.length < 2) return json({ error: 'audience too short' }, 400);
   if (modeOf(env) !== 'live') {
     return json({

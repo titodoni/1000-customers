@@ -14,7 +14,7 @@ import { askBuyer, verdictLine, pool, hasKey, config, chat } from './lib/llm.js'
 import { aggregate, fallbackVerdict, shareText } from './lib/aggregate.js';
 import { demoBuyer, demoBuyerRng, demoRng } from './lib/demo.js';
 import { fetchPitch } from './lib/fetchpitch.js';
-import { panelFor, panelGenerator, audienceSuggestFor, audienceSuggester, AUDIENCE_MAX } from './lib/panel.js';
+import { panelFor, panelGenerator, autoPanelFor, autoPanelGenerator, audienceSuggestFor, audienceSuggester, AUDIENCE_MAX } from './lib/panel.js';
 import { refineMessages, parseRefineReply } from './lib/prompt.js';
 
 loadEnv();
@@ -148,25 +148,52 @@ function originAllowed(req) {
 // the preset immediately (no key = no panel call, per the never-fail rule).
 const panelGen = () => (mode() === 'live' ? panelGenerator(chat) : null);
 
-async function resolvePanel(audience) {
+async function resolvePanel(audience, { auto = false, pitch = '' } = {}) {
   const trimmed = String(audience || '').trim().slice(0, AUDIENCE_MAX);
-  if (!trimmed) return { panel: null, info: null };
+  if (trimmed) {
+    if (mode() !== 'live') {
+      return {
+        panel: null,
+        info: {
+          audience: trimmed,
+          segments: 0,
+          fallback: true,
+          demo: true,
+          note: `Offline demo mode — custom panels need a live API key. Using the preset panel instead of “${trimmed}”.`,
+        },
+      };
+    }
+    const out = await panelFor(trimmed, panelGen());
+    return {
+      panel: out.fallback ? null : out.panel,
+      info: { audience: out.audience, segments: out.panel ? out.panel.segments.length : 0, fallback: out.fallback, note: out.note },
+    };
+  }
+  if (!auto) return { panel: null, info: null };
+  // default path: infer the audience from the pitch (one call, cached per pitch)
   if (mode() !== 'live') {
     return {
       panel: null,
       info: {
-        audience: trimmed,
+        auto: true,
+        audience: '',
         segments: 0,
         fallback: true,
         demo: true,
-        note: `Offline demo mode — custom panels need a live API key. Using the preset panel instead of “${trimmed}”.`,
+        note: 'Offline demo mode — auto panels need a live API key. Using the preset panel instead.',
       },
     };
   }
-  const out = await panelFor(trimmed, panelGen());
+  const out = await autoPanelFor(pitch, autoPanelGenerator(chat));
   return {
     panel: out.fallback ? null : out.panel,
-    info: { audience: out.audience, segments: out.panel ? out.panel.segments.length : 0, fallback: out.fallback, note: out.note },
+    info: {
+      auto: true,
+      audience: out.panel?.audience || '',
+      segments: out.panel ? out.panel.segments.length : 0,
+      fallback: out.fallback,
+      note: out.note,
+    },
   };
 }
 
@@ -198,7 +225,7 @@ async function handleChunk(req, res) {
   const buyerPitch = pitch.slice(0, 800);
   const chunkSize = clampInt(body.chunkSize, 1, 200, 40);
   const chunkIndex = clampInt(body.chunkIndex, 0, Math.max(0, Math.ceil(count / chunkSize) - 1), 0);
-  const { panel, info: panelInfo } = await resolvePanel(body.audience);
+  const { panel, info: panelInfo } = await resolvePanel(body.audience, { auto: Boolean(body.auto), pitch });
   const buyers = makeBuyers({ count, preset, seed, panel }).slice(chunkIndex * chunkSize, chunkIndex * chunkSize + chunkSize);
 
   res.writeHead(200, {
@@ -290,7 +317,7 @@ async function handleRun(req, res) {
     if (String(body.audience || '').trim()) {
       send({ type: 'status', msg: `Building a panel for “${String(body.audience).trim().slice(0, AUDIENCE_MAX)}”…` });
     }
-    const { panel, info: panelInfo } = await resolvePanel(body.audience);
+    const { panel, info: panelInfo } = await resolvePanel(body.audience, { auto: Boolean(body.auto), pitch });
     if (panelInfo) send({ type: panelInfo.fallback ? 'warn' : 'status', msg: panelInfo.note });
     const buyers = makeBuyers({ count, preset, seed, panel });
     send({ type: 'run', total: count, seed, preset, mode: m, model: m === 'live' ? config().model : 'offline-sim' });
@@ -362,6 +389,31 @@ async function handlePanel(req, res) {
     return;
   }
   const audience = String(body.audience || '').trim().slice(0, AUDIENCE_MAX);
+  if (body.auto === true && !audience) {
+    const pitch = String(body.pitch || '').trim().slice(0, 2000);
+    if (pitch.length < 20) {
+      res.writeHead(400, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: 'pitch too short' }));
+      return;
+    }
+    res.writeHead(200, { 'content-type': 'application/json', 'cache-control': 'no-cache' });
+    if (mode() !== 'live') {
+      res.end(
+        JSON.stringify({
+          auto: true,
+          audience: '',
+          panel: null,
+          fallback: true,
+          cached: false,
+          demo: true,
+          note: 'Offline demo mode — auto panels need a live API key. Using the preset panel instead.',
+        }),
+      );
+      return;
+    }
+    res.end(JSON.stringify({ auto: true, ...(await autoPanelFor(pitch, autoPanelGenerator(chat))) }));
+    return;
+  }
   if (audience.length < 2) {
     res.writeHead(400, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: 'audience too short' }));
