@@ -169,6 +169,10 @@ $('stopBtn').addEventListener('click', () => {
 });
 $('againBtn').addEventListener('click', () => {
   clearCompare();
+  // fresh run starts from the preset default: a stale audience field would otherwise
+  // silently keep judging with the previous custom (local-currency) panel
+  audienceEl.value = '';
+  updatePresetCap();
   $('setupHint').textContent = 'Runs in about a minute. No account, nothing stored.';
   $('setupHint').style.color = '';
   $('setupHint').removeAttribute('role');
@@ -778,7 +782,11 @@ function renderBreakdown(s) {
   const kind = state.breakdown;
   const source =
     kind === 'country' ? s.byCountry : kind === 'budget' ? s.byBudget : kind === 'age' ? s.byAge : s.bySegment;
-  $('breakCap').textContent = BREAK_CAPS[kind];
+  $('breakCap').textContent =
+    BREAK_CAPS[kind] +
+    (kind === 'budget' && state.panelInfo && !state.panelInfo.fallback
+      ? ' Stated budgets are in this audience’s local currency; “Median would pay” is always USD/month.'
+      : '');
   for (const t of document.querySelectorAll('.tab[data-break]')) {
     const on = t.dataset.break === kind;
     t.classList.toggle('is-on', on);
