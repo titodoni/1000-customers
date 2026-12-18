@@ -36,6 +36,10 @@ const state = {
   showAll: false,
   panelInfo: null,
   panelFallbackShown: false,
+  compareA: null,
+  comparePending: false,
+  fullPitch: '',
+  lastPreset: 'global',
 };
 
 /* ── boot ─────────────────────────────────────────────────────────────── */
@@ -164,9 +168,35 @@ $('stopBtn').addEventListener('click', () => {
   $('runHead').textContent = 'Stopping. Reading what already landed…';
 });
 $('againBtn').addEventListener('click', () => {
+  clearCompare();
+  $('setupHint').textContent = 'Runs in about a minute. No account, nothing stored.';
+  $('setupHint').style.color = '';
+  $('setupHint').removeAttribute('role');
   showView('setup');
   $('startBtn').disabled = false;
 });
+$('compareBtn').addEventListener('click', () => {
+  if (!state.results) return;
+  // Snapshot run A, return to setup with the same pitch/audience/preset.
+  // The seed persists, so variant B runs on the exact same personas.
+  state.compareA = { stats: state.results, pitch: state.pitch, verdict: state.verdict, seed: state.seed };
+  state.comparePending = true;
+  $('pitch').value = state.fullPitch || state.pitch || '';
+  document.querySelector('.tab[data-tab="pitch"]').click();
+  audienceEl.value = state.panelInfo && !state.panelInfo.fallback && state.panelInfo.audience ? state.panelInfo.audience : '';
+  if (state.lastPreset) presetSel.value = state.lastPreset;
+  updatePresetCap();
+  showView('setup');
+  $('setupHint').textContent = `Variant B: same ${state.total.toLocaleString()} personas (seed ${state.seed}). Change one thing — price, headline, offer — then run again.`;
+  $('setupHint').style.color = '';
+  $('setupHint').removeAttribute('role');
+  $('startBtn').disabled = false;
+});
+function clearCompare() {
+  state.compareA = null;
+  state.comparePending = false;
+  $('compareStrip').hidden = true;
+}
 $('copyBtn').addEventListener('click', async () => {
   if (!state.shareText) return;
   try {
@@ -269,6 +299,7 @@ async function start() {
   const seed = state.seed ?? Math.floor(Math.random() * 2 ** 31);
   state.seed = seed;
   const preset = presetSel.value;
+  state.lastPreset = preset;
   const startedAt = performance.now();
   const modelTally = new Map();
 
@@ -318,6 +349,7 @@ async function start() {
       stopWait();
     }
     if (!pitch || pitch.length < 20) throw new Error('The pitch is too short to judge. Give it 20 characters or more.');
+    state.fullPitch = pitch;
     if (pitch.length > 800) toast('Long pitch — buyers judge the first 800 characters.');
 
     // Audience panel: one call before the swarm. Empty audience keeps the preset panel.
@@ -471,9 +503,13 @@ async function start() {
     state.pitch = pitch.replace(/\s+/g, ' ').trim().slice(0, 220);
     const rerun = new URLSearchParams({ pitch: pitch.slice(0, 600), seed: String(seed), preset, auto: '1' });
     if (useAudience) rerun.set('audience', useAudience);
-    state.shareText =
-      shareText({ pitch, stats, verdict: state.verdict, seed, mode, modelMix: state.modelMix }) +
-      `\nRe-run: ${location.origin}/?${rerun}`;
+    let share = shareText({ pitch, stats, verdict: state.verdict, seed, mode, modelMix: state.modelMix });
+    if (state.comparePending && state.compareA) {
+      const a = state.compareA.stats;
+      const d = stats.conversionPct - a.conversionPct;
+      share += `\nVariant B vs A (same seed ${seed}): sign-up ${a.conversionPct}% → ${stats.conversionPct}% (${d >= 0 ? '+' : '−'}${Math.abs(d)}pt) · median $${a.price.median} → $${stats.price.median} USD/mo`;
+    }
+    state.shareText = share + `\nRe-run: ${location.origin}/?${rerun}`;
     finish(pitch);
   } catch (e) {
     clearInterval(drain);
@@ -553,6 +589,7 @@ function addFeedItem(feed, ev) {
 /* ── report ───────────────────────────────────────────────────────────── */
 
 function finish() {
+  if (state.comparePending) state.comparePending = false;
   showView('report');
   renderReport(state.results, state.verdict);
   const secs = Math.round(state.durationMs / 1000);
@@ -567,7 +604,7 @@ function renderReport(s, verdict) {
   const best = s.bySegment.find((x) => x.n >= 5) || s.bySegment[0];
   const paid = s.total - Math.round((s.payingPct / 100) * s.total);
   const mix =
-    state.modelMix && state.modelMix.length
+    state.mode === 'live' && state.modelMix && state.modelMix.length
       ? `Nexus Auto: ${state.modelMix
           .slice(0, 3)
           .map(([m, n]) => `${m} ×${n}`)
@@ -637,6 +674,86 @@ function renderReport(s, verdict) {
     (s.price.median > 0
       ? `How many buyers land in each price band. The marker is the sweet spot, $${s.price.sweetSpot} USD/mo. Quartiles and medians cover only the buyers who named a price above zero.`
       : 'How many buyers land in each price band. Nobody named a price above zero on this pitch.') + wtpNote;
+
+  renderCompare();
+}
+
+// Variant B vs A on the same personas (same seed + panel). Relative deltas are the
+// decision-grade read: an absolute "% would sign up" has no baseline, "B beats A by
+// +6pt on identical people" does.
+function renderCompare() {
+  const el = $('compareStrip');
+  const a = state.compareA;
+  const b = state.results;
+  if (!a || !b || a.stats === b || a.seed !== state.seed) {
+    el.hidden = true;
+    return;
+  }
+  const bestOf = (s) => s.bySegment.find((x) => x.n >= 5) || s.bySegment[0];
+  const pctPt = (x, y) => {
+    const d = y - x;
+    return d === 0 ? '±0pt' : `${d > 0 ? '+' : '−'}${Math.abs(d)}pt`;
+  };
+  const money = (x, y) => {
+    const d = y - x;
+    return d === 0 ? '±$0' : `${d > 0 ? '+' : '−'}$${Math.abs(d)}`;
+  };
+  const aBest = bestOf(a.stats);
+  const bBest = bestOf(b);
+  const aObj = a.stats.objections[0];
+  const bObj = b.objections[0];
+  const rows = [
+    {
+      label: 'Would sign up',
+      a: `${a.stats.conversionPct}%`,
+      b: `${b.conversionPct}%`,
+      delta: pctPt(a.stats.conversionPct, b.conversionPct),
+      good: b.conversionPct >= a.stats.conversionPct,
+    },
+    {
+      label: 'Median would pay',
+      a: `$${a.stats.price.median}`,
+      b: `$${b.price.median}`,
+      delta: money(a.stats.price.median, b.price.median),
+      good: b.price.median >= a.stats.price.median,
+    },
+    {
+      label: 'Top objection',
+      a: aObj ? aObj.label : 'None',
+      b: bObj ? bObj.label : 'None',
+      delta: aObj && bObj && aObj.tag === bObj.tag ? 'same' : 'shifted',
+      good: null,
+    },
+    {
+      label: 'Best segment',
+      a: aBest ? `${aBest.label} (${aBest.pct}%)` : '—',
+      b: bBest ? `${bBest.label} (${bBest.pct}%)` : '—',
+      delta: aBest && bBest && aBest.label === bBest.label ? 'same' : 'changed',
+      good: null,
+    },
+  ];
+  el.innerHTML = `
+    <div class="panel-head">
+      <h2>Variant B vs A — same ${b.total.toLocaleString()} personas, seed ${state.seed}</h2>
+      <button type="button" class="more" id="compareClear">Clear comparison</button>
+    </div>
+    <p class="cap">A: ${esc(a.pitch || '—')} → B: ${esc(state.pitch || '—')}</p>
+    <div class="compare-grid">
+      ${rows
+        .map(
+          (r) => `
+        <div class="compare-row">
+          <span class="c-label">${esc(r.label)}</span>
+          <span class="c-a">${esc(r.a)}</span>
+          <span class="c-arrow">→</span>
+          <span class="c-b">${esc(r.b)}</span>
+          <span class="c-delta ${r.good === true ? 'up' : r.good === false ? 'down' : ''}">${esc(r.delta)}</span>
+        </div>`,
+        )
+        .join('')}
+    </div>`;
+  el.hidden = false;
+  $('compareClear').addEventListener('click', clearCompare);
 }
 
 function kpi(label, value, sub, lead, unit = '', small = false) {
