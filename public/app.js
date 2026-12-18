@@ -83,6 +83,7 @@ function showView(name) {
     $(v.actions).hidden = !on;
   }
   $('pageTitle').textContent = VIEWS[name].title;
+  document.body.dataset.view = name;
   $('footRun').textContent = '';
   // keep keyboard/SR users anchored: the view that held focus is now hidden
   const title = $('pageTitle');
